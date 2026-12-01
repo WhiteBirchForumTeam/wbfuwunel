@@ -1,7 +1,7 @@
 # 傳統 Matrix 上傳的記憶體要有封頂：一個全站的 byte 預算
 
 ✅ **已實作**（issue #110）。維護者 2026-10-07 定了三件：只做上限（issue #110 的選項 2）、
-🚫 不做「關掉傳統上傳」的開關（選項 1）、上限是**記憶體預算而不是固定並行數**（預設 1 GiB）。
+**不做**「關掉傳統上傳」的開關（選項 1）、上限是**記憶體預算而不是固定並行數**（預設 1 GiB）。
 設定名 **`matrix_upload_memory_budget`**。
 相關：[/docs/design/media/chunked-upload.md](chunked-upload.md)（wbf 自己那條路，沒有這個問題）。
 
@@ -13,7 +13,7 @@
 
 現有的兩道閘門都是**單一請求**的：
 
-| | 管什麼 | 🚫 不管什麼 |
+| | 管什麼 | **不管什麼** |
 |---|---|---|
 | `DefaultBodyLimit::max(max_request_size)`（`layers.rs`）| 一個請求最多多大（預設 24 MiB）| 同時有幾個 |
 | `RequestBodyTimeoutLayer`（`layers.rs`）| 一個請求可以收多久 | 同時有幾個 |
@@ -32,7 +32,7 @@
 > N = Limit / Current MiB … 如果限制 500MiB，有辦法計算當前吃多少嗎？或是直接拿現在這個 process 吃多少 RAM？default 1 G。
 
 ⭐ **要的是記憶體預算，而不是固定的並行數量 —— 對，而這個 repo 已經有這個形狀。**
-🚫 **但不是用「量 process 吃多少」來做**（§2.2 說為什麼）。
+**但不是用「量 process 吃多少」來做**（§2.2 說為什麼）。
 
 新設定 **`matrix_upload_memory_budget`**（預設 **1 GiB**）：一個全站的
 `Semaphore`，**permit 就是 byte**。每個傳統上傳請求在**讀 body 之前**預約它要佔的位元組，
@@ -41,13 +41,13 @@
 ⇒ ⭐ **N 自己浮動**：預算 1 GiB 下，24 MiB 的大檔同時 ~42 個，1 MiB 的小檔同時 ~1000 個 ——
 📌 **小檔不會被大檔餓死**，而這正是「N = Limit / 每個的大小」。
 
-⭐ **現成的形狀在 `streams/mod.rs` 的 `PackQueue`**（🚫 不自己發明第二種）：
+⭐ **現成的形狀在 `streams/mod.rs` 的 `PackQueue`**（禁止自己發明第二種）：
 
 | | |
 |---|---|
 | `budget: Arc<Semaphore>` ＋ `try_acquire_many_owned(bytes)` | permit ＝ byte 的預約 |
 | `capacity_bytes` 留著 | ⭐ **比整個預算還大的東西直接拒絕**，而不是永遠等一個等不到的許可 |
-| `OwnedSemaphorePermit` 跟著東西走 | ⚠️ 🚫 **不要手動 release**：中途斷線、逾時、解析失敗、handler panic，每一條路都要還，而 `Drop` 是唯一不會漏掉任何一條的方式 |
+| `OwnedSemaphorePermit` 跟著東西走 | ⚠️ **禁止手動 release**：中途斷線、逾時、解析失敗、handler panic，每一條路都要還，而 `Drop` 是唯一不會漏掉任何一條的方式 |
 
 📎 那個檔案自己的註解就寫著這條原則：「**the byte budget is what decides the memory**」。
 
@@ -65,7 +65,7 @@ to_bytes(body, reserve)                                 // ⭐ 上限用「預�
 📎 缺 `Content-Length` 時預約最壞值。⚠️ **那對記憶體是 fail closed，對可用性是 fail open** ——
 預約得最多的請求是**什麼都不宣告**的那一種，所以這一格要跟 §2.6 的「先認證」一起看才站得住。
 
-### 2.2 🚫 為什麼不是「量 process 吃多少 RAM」
+### 2.2 為什麼不是「量 process 吃多少 RAM」
 
 技術上拿得到（`core/alloc/je.rs` 的 `memory_stats`），但**當閘門是錯的**，四個理由各自致命：
 
@@ -80,10 +80,10 @@ to_bytes(body, reserve)                                 // ⭐ 上限用「預�
 
 ### 2.3 ⚠️ 只擋傳統上傳那幾條路，不是每個請求
 
-🚫 **不能把閘門放在「所有請求」上** —— 那會讓一個慢上傳擋住登入、送訊息、聯邦。
+**禁止把閘門放在「所有請求」上** —— 那會讓一個慢上傳擋住登入、送訊息、聯邦。
 ⇒ 判準要是「這條路徑會把一個大 body 收進記憶體嗎」。
 
-✅ **實作時的決定：認 Ruma 的請求型別，🚫 不認路徑字串。** `api/router/request.rs` 的
+✅ **實作時的決定：認 Ruma 的請求型別，不認路徑字串。** `api/router/request.rs` 的
 `is_whole_file_upload::<T>()` 比對 `TypeId`，命中兩個端點：
 
 | 型別 | 它服務的路徑 |
@@ -95,7 +95,7 @@ to_bytes(body, reserve)                                 // ⭐ 上限用「預�
 所以沒有一張要跟著維護的字串清單；而 repo 裡還有**手寫註冊**的路由（`api/router.rs` 的
 `.route(...)`），字串判準連那些也要跟。📎 漏一條的代價不是報錯，是**預算靜靜地不生效**。
 
-🚫 **`create_mxc_uri::v1::Request` 不在清單裡**：它的請求是 `Request {}`，沒有 body ——
+**`create_mxc_uri::v1::Request` 不在清單裡**：它的請求是 `Request {}`，沒有 body ——
 ⭐ 判準是「握著多少位元組」，不是「叫不叫上傳」。
 
 🚨 **這裡原本寫著「預約發生在認證之前，沒有變糟」—— 那兩句都是錯的，見 §2.6。**
@@ -107,7 +107,7 @@ to_bytes(body, reserve)                                 // ⭐ 上限用「預�
 ⚠️ **第一版漏了這一格**（審查 2026-10-14，oliver 提、salvia 與 cirno 各自獨立重驗）：
 `api/router/args.rs` 在 `request::from` 之後**無條件**把 body 當 JSON 解析一次
 （`serde_json::from_slice::<CanonicalJsonValue>`），兩個上傳端點也不例外 ——
-🚫 那一行上面的 `json_endpoint` 排除 `/media/` 只決定「要不要回 `M_NOT_JSON`」，**不跳過解析**。
+那一行上面的 `json_endpoint` 排除 `/media/` 只決定「要不要回 `M_NOT_JSON`」，**不跳過解析**。
 
 | | |
 |---|---|
@@ -145,7 +145,7 @@ to_bytes(body, reserve)                                 // ⭐ 上限用「預�
 | 6 MiB | 3.1 M | **100 MB** |
 | 24 MiB（預設 `max_request_size`）| 12.6 M | **403 MB**（Vec 擴容最壞 805 MB）|
 
-⭐ **做法照這個 repo 自己已有的形狀**（🚫 不發明第二種）：wbf 那條路在任何 handler 解析 meta
+⭐ **做法照這個 repo 自己已有的形狀**（禁止發明第二種）：wbf 那條路在任何 handler 解析 meta
 之前就先量（`api/client/wbf/mod.rs` 的 `limits_ok`），而且 WS 層在**收滿之前**就拒絕超大訊息
 （`api/client/wbf/ws.rs` 的 `max_message_size`）。⇒ 把同一件事給 Matrix 那條：
 **呼叫 `serde_json::from_slice` 之前先比大小，超過就 413。**
@@ -158,7 +158,7 @@ to_bytes(body, reserve)                                 // ⭐ 上限用「預�
 | 端點類 | 判準 | 上限 |
 |---|---|---|
 | 兩條傳統上傳 | `is_whole_file_upload::<T>()` | **完全不解析**（§2.4）|
-| 聯邦 | `is_federation_scheme::<T::Authentication>()` | **`PDU_LIMIT × MAX_PDU_BYTES × 2` ＝ 6.25 MiB**，🚫 不是設定 |
+| 聯邦 | `is_federation_scheme::<T::Authentication>()` | **`PDU_LIMIT × MAX_PDU_BYTES × 2` ＝ 6.25 MiB**，**不是**設定 |
 | 其餘（client／appservice／未認證）| 以上皆非 | **`max_json_body_size`，預設 2 MiB** |
 
 ⭐ **聯邦那段是推導出來的，不是挑的**：協定說一個 transaction 最多 `PDU_LIMIT`（50）則、
@@ -167,7 +167,7 @@ to_bytes(body, reserve)                                 // ⭐ 上限用「預�
 ⇒ 運維沒有數字要挑：調高等於接受不合規的 transaction，調低等於自己弄壞聯邦。
 
 ⭐ **而「這是不是聯邦端點」問的是認證方式，不是路徑清單**：`Scheme::ServerSignatures` **就是**
-X-Matrix ⇒ 以後新增的聯邦端點**當天就被涵蓋**，🚫 沒有清單會忘記更新。
+X-Matrix ⇒ 以後新增的聯邦端點**當天就被涵蓋**，**沒有**清單會忘記更新。
 📎 `Scheme` 留在 auth 模組裡不外流，`request.rs` 拿到的是一個 bool（`is_federation_scheme`）——
 跨邊界只傳**資料**，不傳整個 enum。
 
@@ -229,22 +229,22 @@ X-Matrix ⇒ 以後新增的聯邦端點**當天就被涵蓋**，🚫 沒有清�
 | | |
 |---|---|
 | 🚨 **一個帳號仍然可以佔滿全站預算** | 43 條慢連線現在要一個 token，但**一個**就夠。開放註冊的站等於只多一道註冊 |
-| ⇒ 建議的下一支：**per-user 的上限**（🚫 不是 per-address）| ⭐ **因為 user 來自 token，不需要相信任何 header。** per-address 的強度等於 `client_ip` 的可信度，而那正在被外部審查質疑（S2）⇒ 先做 per-user，per-address 要等 `client_ip` 自己的結論 |
+| ⇒ 建議的下一支：**per-user 的上限**（**不是** per-address）| ⭐ **因為 user 來自 token，不需要相信任何 header。** per-address 的強度等於 `client_ip` 的可信度，而那正在被外部審查質疑（S2）⇒ 先做 per-user，per-address 要等 `client_ip` 自己的結論 |
 | ⚠️ 總時限／最低傳輸速率仍然沒有 | 240 秒是上限，但斷了可以重來；要封住得有「每秒至少收到多少」那種判準，那是另一支 |
 
-### 2.7 ⚠️ 宣告超過上限的長度：直接 413，🚫 不要夾住再預約
+### 2.7 ⚠️ 宣告超過上限的長度：直接 413，禁止夾住再預約
 
 `book_upload_memory` 原本寫 `length.min(max_request_size)` ⇒ 宣告 1 GB 的請求被夾成 24 MiB
 **預約下去**，然後 server 認真讀完 24 MiB 才回 413（外部審查 2026-11-02）。
 ⇒ 現在**宣告就超過 `max_request_size` 的，不預約、不讀，當場 413**。
 
-📎 🚫 **而這個檢查只在上傳這條路上做，不是對所有端點做** —— 理由是對稱性：
+📎 **而這個檢查只在上傳這條路上做，不是對所有端點做** —— 理由是對稱性：
 只有上傳**拿宣告的數字去預約**，所以也只有上傳有資格因為那個數字拒絕。
 其他端點從來不相信宣告（它們讀到 `max_request_size` 為止），
 ⇒ 在那裡加同一個檢查會把「謊報很大、其實只送 1 KB」這種今天會成功的請求變成 413，
 那是超出這件事的行為改變。
 
-## 3. 🚫 不做：「關掉傳統上傳」的開關
+## 3. 不做：「關掉傳統上傳」的開關
 
 維護者 2026-10-07 問了一個好問題：**「開關應該就是把上傳限額設定成 0 byte 對嗎？如果參數支援就不需要額外寫開關。」**
 
@@ -286,7 +286,7 @@ X-Matrix ⇒ 以後新增的聯邦端點**當天就被涵蓋**，🚫 沒有清�
 | 🔴 **滿了回 429 而不是吃掉記憶體** | 用 raw socket 送完 header 就停住（宣告 1.5 MiB），再送一個 1 MiB ⇒ **429** ＋ `retry_after_ms` | `[5.2]`／`[5.2b]` |
 | 🔴 **不擋別的請求** | 佔住預算時 `/versions`、登入、**wbf 的分塊上傳宣告**照常成功 | `[5.3]` |
 | 🚨 **中途斷線也還** | 把那個停住的 socket 關掉 ⇒ 下一個上傳**成功**（📎 這條同時證明「許可會還」，而且走的是比成功更難的那條路）| `[5.4]` |
-| 比整個預算還大 ⇒ 🚫 不要重試 | 宣告 3 MiB ⇒ **413**，不是 429 | `[5.5]` |
+| 比整個預算還大 ⇒ 禁止重試 | 宣告 3 MiB ⇒ **413**，不是 429 | `[5.5]` |
 | 兩代路徑共用一個預算 | 從 `r0` 那個拼法佔住，`v3` 要被拒 | `[5.6]` |
 | 放開之後又能用 | 再上傳一次 ⇒ 200 | `[5.7]` |
 | 🔴 **沒有 token 就預約不到**（§2.6）| raw socket 不帶 `Authorization`、宣告整個預算、停住 ⇒ 那條連線**當場 401**，而同時一個 1 MiB 的正常上傳**成功** | `[5.10]` |
@@ -315,11 +315,11 @@ X-Matrix ⇒ 以後新增的聯邦端點**當天就被涵蓋**，🚫 沒有清�
 
 1. **ruma 的那一份複本**：把 body 解成 `create_content::v3::Request` 的 `file: Vec<u8>` 時可能再
    一份 ⇒ 📌 **實際尖峰大約是預算的兩倍**。
-   ⭐（要真的只有一倍，得讓 ruma 從已經收好的 bytes **借**而不複製 —— 那是上游型別的事，🚫 不在這支。）
+   ⭐（要真的只有一倍，得讓 ruma 從已經收好的 bytes **借**而不複製 —— 那是上游型別的事，**不在**這支。）
 2. ✅ **而 JSON 解析那一份已經不存在了**（§2.4）：它本來會讓「形狀是合法 JSON」的上傳長出一棵
    幾百 MB 的樹，比兩倍大一個數量級。⇒ 現在上傳端點不做那次解析。
 
-🚫 不要讓讀者以為 1 GiB 預算就是 1 GiB 封頂。
+禁止讓讀者以為 1 GiB 預算就是 1 GiB 封頂。
 
 ⚠️ 429 的代價是**真實的**（標準 client 會顯示上傳失敗），所以預設寧可寬不要緊 ——
 📌 1 GiB 在「幾十人的站」幾乎踩不到，而最壞值仍然是一個說得出來的數字。

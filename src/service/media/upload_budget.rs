@@ -25,7 +25,7 @@ pub struct UploadBudget {
 
 /// Bytes booked out of the budget, given back when this is dropped.
 ///
-/// ⚠️ 🚫 Nothing releases this by hand. The body is held for as long as the
+/// ⚠️ **Nothing** releases this by hand. The body is held for as long as the
 /// handler holds the request, and a request can end in more ways than it can
 /// succeed — the client disconnects, the body times out, parsing fails, the
 /// handler returns an error. `Drop` is the only release that covers all of
@@ -105,7 +105,7 @@ impl UploadBudget {
 			| Ok(room) => Ok(Reservation { _room: Some(room), bytes }),
 			// ⚠️ `Closed` cannot happen — nothing ever closes this budget, it
 			// lives as long as the process — but it is the same answer either
-			// way: no bytes, so no upload. 🚫 Not `unreachable!`; a refusal is
+			// way: no bytes, so no upload. **Not** `unreachable!`; a refusal is
 			// a result, a panic would take the connection with it.
 			| Err(TryAcquireError::NoPermits | TryAcquireError::Closed) =>
 				Err(BudgetError::Full),
@@ -125,7 +125,7 @@ impl UploadBudget {
 	///     (none)
 	/// Return:
 	///     usize  bytes not booked right now. For diagnostics only: it is
-	///     stale the moment it is read, so 🚫 never decide anything with it
+	///     stale the moment it is read, so FORBID deciding anything with it
 	///     (that is what `reserve` is for, and why it is atomic).
 	#[inline]
 	#[must_use]

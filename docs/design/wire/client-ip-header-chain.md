@@ -18,9 +18,9 @@
 📎 這個信任劃分跟業界一致（代理 sanitize、應用讀），`generic.md` 把那個承諾寫明了。
 
 **鏈**：`X-Forwarded-For`（最右）→ `X-Real-IP` → `X-Client-IP` → `Client-IP` → peer。
-🚫 `Forwarded`（RFC 7239）與四個供應商 header（CF／Akamai／Fly／CloudFront）**刻意不在鏈裡** ——
+`Forwarded`（RFC 7239）與四個供應商 header（CF／Akamai／Fly／CloudFront）**刻意不在鏈裡** ——
 那種部署要在設定裡指名，而指名比猜精確。
-🚫 **指名了一個就不走鏈**：那是運維說「我只信這個」的方式，也是把鏈關掉的方式。
+**指名了一個就不走鏈**：那是運維說「我只信這個」的方式，也是把鏈關掉的方式。
 
 ## 2. 為什麼「最右邊」是最後一格，不是最後一格**解得開的**
 
@@ -57,9 +57,9 @@ nginx 不刪、只 append ⇒ server 收到 `8.8.8.8, 1.2.3.4`。所以只有**�
 | 🚨 **沒有多開任何門** | client 只能靠「讓前一格無效」把讀取推到後面的 header —— 但⭐ **寫得出前一格的 client，直接在那裡放一個解得開的位址就會被第一格採用**。⇒ 「停下來」防不住會偽造的人，只罰得到設定沒寫全的運維 |
 | 📎 **更常被觸發** | `proxy_set_header X-Forwarded-For "";`、尾巴逗號、空值 —— 都是「header 在、值無效」 |
 
-⇒ 🚫 **`HeaderOutcome` 三態一起拆掉**：`Absent` 與 `Unusable` 行為完全相同之後，留著那個 enum
+⇒ **`HeaderOutcome` 三態一起拆掉**：`Absent` 與 `Unusable` 行為完全相同之後，留著那個 enum
 就是**純儀式**（CLAUDE.md A2）。鏈回到一行 `find_map`。
 
 🚨 **而 §2 那個修法完全不受影響** —— 改掉的只是 `None` 之後往哪裡去：往**後面的 header**，
-🚫 不是往 XFF 串的**左邊**（左邊離我們更遠，而夠左邊就是 client 自己）。
+**不是**往 XFF 串的**左邊**（左邊離我們更遠，而夠左邊就是 client 自己）。
 📌 `8.8.8.8, garbage` 在兩種語意下都落到 peer。

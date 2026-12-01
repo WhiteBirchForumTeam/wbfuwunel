@@ -55,10 +55,10 @@ use tuwunel_core::config::ReverseProxyIpHeader;
 ///
 /// ⭐ A chain is safe here and only here: reaching it at all means the peer is
 /// this machine, so an operator has already said nobody arrives another way, and
-/// stripping what a client sent is the proxy's job. 🚫 A header named in
+/// stripping what a client sent is the proxy's job. A header named in
 /// `reverse_proxy_ip_header` does **not** fall through to this.
 ///
-/// 🚫 Vendor headers (`CF-Connecting-IP`, `True-Client-IP`, `Fly-Client-IP`,
+/// Vendor headers (`CF-Connecting-IP`, `True-Client-IP`, `Fly-Client-IP`,
 /// `CloudFront-Viewer-Address`) and RFC 7239 `Forwarded` are deliberately absent:
 /// a deployment behind one of those names it, and naming is exact where a guess
 /// is not.
@@ -236,7 +236,7 @@ fn secure_extract(
 /// a proxy appends, it does not strip).
 ///
 /// ⚠️ So anything unreadable at that position is "no answer" — which leaves this
-/// header out of the answer — and 🚫 never a reason to look one element to the
+/// header out of the answer — and **never** a reason to look one element to the
 /// left: left is further from us, and far enough left is the client itself. This
 /// used to be `filter_map(parse).next_back()`, i.e. the rightmost **parseable**
 /// element, and `8.8.8.8, garbage` therefore resolved to a value the client had
@@ -681,7 +681,7 @@ mod tests {
 		let ClientIp(ip) = extract_client_ip(&mut parts)
 			.await
 			.expect("a peer address is present");
-		assert_eq!(ip, LOOPBACK.ip(), "🚫 never the 1.2.3.4 a client wrote into the XFF list");
+		assert_eq!(ip, LOOPBACK.ip(), "never the 1.2.3.4 a client wrote into the XFF list");
 	}
 
 	/// `proxy_set_header X-Forwarded-For "";` and a trailing comma both leave the
@@ -718,7 +718,7 @@ mod tests {
 		assert_eq!(ip.to_string(), "3.3.3.3");
 	}
 
-	/// 🚫 RFC 7239 `Forwarded` and the vendor headers are deliberately not links
+	/// RFC 7239 `Forwarded` and the vendor headers are deliberately **not** links
 	/// in the chain: a deployment behind one of those names it, and naming is
 	/// exact where a guess is not (review of PR #108, rumia).
 	#[tokio::test]

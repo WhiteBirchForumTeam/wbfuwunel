@@ -52,7 +52,7 @@ kind `0x14 Event`（§3.3 的 Event 章），三個新 subtype：
   不帶 `cg_seq` = 只要新的。
 - **`gap: true`**：這條連線在上一個 `Push` 之後**有事件沒推到**（§4），或這是一個被截斷的補窗的第一個 `Push`。client 看到就用 `Recent(cg_seq)` 補一窗；補完之後的推送接得上。
 - `Push` 是**事件驅動類**（/docs/design/wire/wire-format.md §4）：不 Ack、不重送、client 不守順序。`fs`／`ls` 是這一包的最新／最舊 g_seq，只給 client 推水位用。
-- **`seq` 只是這條連線的推送序號，不是計數保證**：丟掉的包（佇列滿、編碼失敗）也佔掉一個號，所以 client 🚫 不要拿 `seq` 的跳號算「少了幾則」。**水位只認 `fs`／`ls`**，少了什麼由 `gap` ＋ `Recent` 補；`seq` 留給除錯與排序。
+- **`seq` 只是這條連線的推送序號，不是計數保證**：丟掉的包（佇列滿、編碼失敗）也佔掉一個號，所以 client 禁止拿 `seq` 的跳號算「少了幾則」。**水位只認 `fs`／`ls`**，少了什麼由 `gap` ＋ `Recent` 補；`seq` 留給除錯與排序。
 - **`Unsubscribe` 退的是當下的 channel，不是黑名單**：帳號層訂閱者點名退掉某房之後再加入那個房，`follow` 會把它加回來（/docs/design/wire/wire-format.md §3.2 同一句）。要真的不收，就別用帳號層訂閱。
 
 ### 2.1 client 的責任（推送給的是提示，不是保證）
@@ -60,7 +60,7 @@ kind `0x14 Event`（§3.3 的 Event 章），三個新 subtype：
 推送這條路上 server 只承諾「盡快」，所以 client 這三件事要自己做：
 
 1. **每個收到的 `Push` 都推進水位**（`ls`／`fs`，不是 `seq`）並存下來 —— 重連時那個值就是 `Subscribe{cg_seq}`。沒存水位的 client，`gap` 補洞的機制對它是空的。
-2. **`gap` 只對「下一個 `Push`」有意義**：沒收到 `gap` 🚫 不等於沒漏過（§4 的最後一則邊界）。重連、切回前景、離開背景，都要 `Recent` 對一次。
+2. **`gap` 只對「下一個 `Push`」有意義**：沒收到 `gap` **不等於**沒漏過（§4 的最後一則邊界）。重連、切回前景、離開背景，都要 `Recent` 對一次。
 3. ✅ **點名訂閱（`Subscribe{rooms}`）的補窗只含那些房**（PR #51）。
    ⚠️ **這條以前是反過來的**：補窗走 `Recent` 同一個 `collect_window`，而它當時是**全域的**（該帳號所有加入的房），所以只訂了一部分房的 client 會在補窗裡收到沒訂的房的事件；照單全收又推進水位，之後補訂那些房時 `cg_seq` 已經跨過它們的洞 → 漏事件。
    當時的文件要求 client「**不要拿非訂閱房的事件推進水位**」—— ⭐ 而那不是一條守得住的規則：**要求 client 不要相信 server 剛剛送給它的東西**，本來就是把 server 的錯誤搬給 client 記得（審查者 rumia R4，維護者 2026-09-09 記）。
@@ -87,10 +87,10 @@ registry（純記憶體，`Services.streams`）                          ← 所
    └─ join(user, room)             → streams::follow(user, room)：一把鎖內，FollowsJoins(user) 裡的連線進入 Room(room)
 ```
 
-🚫 **邀請不在這條線上。** 它有自己的 kind、自己的訂閱、自己的 `id`／`seq`／`gap`
+**邀請不在這條線上。** 它有自己的 kind、自己的訂閱、自己的 `id`／`seq`／`gap`
 （`0x05 Invite`，[/docs/design/events/invites-on-the-wire.md](invites-on-the-wire.md) §4）——
 ⭐ 理由是**兩種水位語意不同**：這條線補一段就停（`more` 可以一直是 true），而邀請必須補到齊。
-📎 所以這一節的 `gap` 仍然只講「事件」：看到它就 `Recent` 補一窗，🚫 不必管邀請。
+📎 所以這一節的 `gap` 仍然只講「事件」：看到它就 `Recent` 補一窗，**不必管邀請**。
 
 ⭐ **「跟進之後加入的房」是一個 topic，不是訂閱者身上的旗標**（PR #42）。理由：join hook 因此問的是
 **跟其他人同一張索引**，而不是第二張會跟它不一致的表。
@@ -136,7 +136,7 @@ registry（純記憶體，`Services.streams`）                          ← 所
 - **每連線的成本**：訂閱者一筆 ＋ 它在的 channel 數個 HashSet 項；佇列是 pipeline 的那個。**每則事件的成本**：一次 `topics[Room(room)]` 查詢＋訂閱者數次 `try_send`；跟房間人數無關。
 - **比 `wbf_data_max_bytes` 還寬的單則事件不推**（跟 `Event/Recent` 的 `collect_window` 同一道過濾，記一行 `debug_warn`）：`Recent` 既然跳過它，推了就是給 client 一個它永遠補不回來的東西，而那一幀本身也已經超過連線的 `max_message_size`。
 - **推之前在鎖內重驗房間成員**：`listeners()` 的快照到 `push` 之間隔著一次 ignore 的 DB 讀，這中間發生的 `evict`（離房／踢／ban）必須算數，所以 live 路徑走 `push_to_room`，在讀鎖內確認連線還在那個 channel 裡。補窗路徑（`push_window`）不帶房 —— 它推的是**這個訂閱點名的那些房**的視窗（PR #51 之前是該帳號的全域視窗），房間的選擇在 `collect_window` 收窗時就做完了。
-- **`gap` 掛在「下一次推得進去的 `Push`」上**，所以掉包之後那條連線如果再也沒有新事件可推，這個旗標就永遠不會送達。設計上接受——推送的用途是「不用輪詢」，不是「保證一致」——但 client 🚫 不要把「沒收到 `gap`」讀成「沒漏過」：重新連上、或使用者把 app 切回前景時，照樣 `Recent` 對一次水位。
+- **`gap` 掛在「下一次推得進去的 `Push`」上**，所以掉包之後那條連線如果再也沒有新事件可推，這個旗標就永遠不會送達。設計上接受——推送的用途是「不用輪詢」，不是「保證一致」——但 client 禁止把「沒收到 `gap`」讀成「沒漏過」：重新連上、或使用者把 app 切回前景時，照樣 `Recent` 對一次水位。
 - 上限：`wbf_push_max_events_per_pack`（一個 `Push` 最多幾則，預設 10，收 `cg_seq` 那輪用）**與 `wbf_data_max_bytes` 同時生效** —— 兩個條件哪個先滿就切在哪，跟 `Event/Batch` 共用同一個切法（`core::wbf::events::list_pack_ranges`）。一窗大事件因此不會湊出一個超過連線 `max_message_size` 的包。
 
 ## 5. 跟現有東西的關係

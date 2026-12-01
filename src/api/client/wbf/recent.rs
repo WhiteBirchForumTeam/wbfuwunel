@@ -247,7 +247,7 @@ impl Ord for Head {
 		// `BinaryHeap` pops the greatest, so filling towards the newest
 		// event ranks the smallest count first. 📎 Every head in one heap is
 		// pushed with that window's own `fill`, so the two always agree;
-		// 🚫 no assertion here, because a comparison is the wrong place to
+		// **no** assertion here, because a comparison is the wrong place to
 		// stop a connection (CLAUDE.md P).
 		let by_count = self.count.cmp(&other.count);
 		match self.fill {

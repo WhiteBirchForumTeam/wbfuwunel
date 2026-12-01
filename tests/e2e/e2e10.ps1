@@ -384,7 +384,7 @@ $afterAbort = Upload-Legacy $tokA5 ([byte[]]::new(1048576)) 'after-abort.bin'
 Check '[5.4] a client that vanishes mid-body gives its bytes back, so the next upload fits' `
   ($afterAbort.status -eq 200 -and $afterAbort.mxc) "status=$($afterAbort.status)"
 
-# 🚫 Not 429: no amount of retrying makes a request smaller than it is.
+# **Not** 429: no amount of retrying makes a request smaller than it is.
 $tooBig = Upload-Legacy $tokA5 ([byte[]]::new(3145728)) 'larger-than-the-budget.bin'
 Check '[5.5] an upload larger than the whole budget is refused 413, not asked to retry' `
   ($tooBig.status -eq 413) "status=$($tooBig.status)"
@@ -413,7 +413,7 @@ Check '[5.10] an upload with no access token is refused at the head and books no
   ($anonStatus -match '^HTTP/1\.1 401' -and $anonStatus -match 'M_MISSING_TOKEN' -and $whileAnonHeld.status -eq 200) `
   "anon=$(Describe-Stalled $anonStatus) next=$($whileAnonHeld.status)"
 
-# ⚠️ A declared length over max_request_size is refused on the declaration alone -- 🚫 not clamped
+# ⚠️ A declared length over max_request_size is refused on the declaration alone -- **not** clamped
 # to the maximum, booked, and then read to the end before saying no (§2.7).
 $overDeclared = Start-Stalled-Upload $tokA5 104857600
 $overStatus = Read-Stalled-Response $overDeclared

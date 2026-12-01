@@ -38,7 +38,7 @@ git log --oneline upstream/main..main
 本專案是 `matrix-construct/tuwunel` 的**修改版**，依 Apache License 2.0 發佈。上游的
 [`LICENSE`](LICENSE)、著作權標示與作者名單全數保留。**本專案已對上游程式碼做過修改。**
 
-🚫 **本專案不是上游的官方發佈，也不代表上游。** 遇到問題請到本專案回報，不要去麻煩上游的維護者。
+**本專案不是上游的官方發佈，也不代表上游。** 遇到問題請到本專案回報，不要去麻煩上游的維護者。
 上游自己的 releases、Docker image 與支援管道都不適用於這裡。
 
 ## 命名：專案改名，程式碼不改名
@@ -83,7 +83,7 @@ Windows 上的完整流程、依賴與實跑驗證在
 3. 開分支，開 PR，目標分支 `main`。
 4. feat、重大 fix、refactor 合併進 `main` 之後，在 `CHANGELOG-fork.md` 留一筆；純文件的分支不用。
 
-跟上游同步只用 `git merge`。🚫 不 rebase、不 force push、不改已推出去的歷史。
+跟上游同步只用 `git merge`。禁止 rebase、禁止 force push、禁止改已推出去的歷史。
 
 <!-- ANCHOR_END: body -->
 

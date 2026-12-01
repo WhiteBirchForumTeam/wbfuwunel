@@ -25,7 +25,7 @@ Set-Location (Join-Path $PSScriptRoot '..')
 
 if ($Jobs -lt 1) { $Jobs = 1 }
 # 兩層都要壓：`-j` 是編譯／連結的並行度，`--test-threads` 是一個 test binary 內部的。
-# 🚫 只壓一邊沒有用 —— 大頭在連結那一邊。
+# 只壓一邊**沒有用** —— 大頭在連結那一邊。
 $env:CARGO_BUILD_JOBS = "$Jobs"
 $env:RUST_TEST_THREADS = "$Jobs"
 # MSVC 的 mspdbsrv 在多個 test binary 並行連結時會撞 PDB（LNK1318）。

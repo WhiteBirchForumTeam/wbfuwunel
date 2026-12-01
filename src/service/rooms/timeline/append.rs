@@ -455,7 +455,7 @@ async fn append_member_effects(&self, pdu: &PduEvent, count: PduCount) -> Result
 		return Ok(());
 	};
 
-	// 🚫 Not `expect`: this runs on the append path of every membership change,
+	// **Not** `expect`: this runs on the append path of every membership change,
 	// so a state_key that does not parse would take the whole task down —
 	// "it was validated earlier" is not a reason (issue #83, CLAUDE.md P). A
 	// member event nobody can name is one we record and otherwise ignore.

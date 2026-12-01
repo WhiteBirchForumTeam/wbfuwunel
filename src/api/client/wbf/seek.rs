@@ -45,7 +45,7 @@ enum Anchor {
 
 /// What the client asks for.
 struct SeekRequest {
-	/// The one room the window is about. 🚫 Not a list: a seek answers a
+	/// The one room the window is about. **Not** a list: a seek answers a
 	/// question about a position *inside a room*.
 	room_id: OwnedRoomId,
 	anchor: Anchor,

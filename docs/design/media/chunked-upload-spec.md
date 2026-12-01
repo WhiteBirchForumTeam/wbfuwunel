@@ -95,7 +95,7 @@ Ack meta：
 - `id`：**原樣抄進之後每個 pack 標頭的 `id`**。⚠️ 它的第一個 byte 是型別（`0x03` ＝ 上傳，[/docs/design/wire/wire-format.md](../wire/wire-format.md) §2.2），其餘 7 byte 是值；🚨 **client 不要自己組這個數字** —— 拿 `Ack` 給的就對了。值是 56-bit 隨機，server 發號前確認沒和進行中的上傳、既有媒體、墓碑撞到。
 - `mxc`：**同一個值**的另一種寫法：media id ＝ 把型別 byte 拔掉之後那 7 byte 的小寫 hex，也就是 **14 個字元**。房間事件的 `url` 用它。
   📎 舉例：`id` 是 `249342211600893996`（`0x03` ‖ `0x75d76b9dfb482c`）→ media id 是 `75d76b9dfb482c`。
-  ⚠️ **這個改動之前上傳的媒體是 16 個字元**，client 兩種都要認得 —— media id 對任何人來說都只是一個字串，🚫 不要驗它的長度。
+  ⚠️ **這個改動之前上傳的媒體是 16 個字元**，client 兩種都要認得 —— media id 對任何人來說都只是一個字串，禁止驗它的長度。
 - `chunk_max_bytes` = `chunk_size + media_chunk_overhead_max`（預設 4 KiB）：這個上傳每塊 data 的上限。
 - `expires_at`：Unix 秒；每收一塊往後推 `media_upload_ttl`（預設 86400 秒）。
 

@@ -60,7 +60,7 @@ pub(super) type DeviceId = SmallString<[u8; 24]>;
 /// ⭐ Its own type so that **authentication cannot reach a body**: a whole-file
 /// upload is authenticated before its body is read, and that is only sound
 /// while nothing in the authentication path needs one
-/// (`/docs/design/media/legacy-upload-concurrency.md` §2.6). 🚫 Not a comment
+/// (`/docs/design/media/legacy-upload-concurrency.md` §2.6). **Not** a comment
 /// promising it — `AuthDispatch::dispatch` takes this, so reaching for a body
 /// there does not compile.
 #[derive(Debug)]
@@ -80,7 +80,7 @@ pub(super) struct Request {
 	///
 	/// `None` for everything but the traditional upload endpoints.
 	///
-	/// ⚠️ 🚫 Never given back by hand: it travels with the request so that
+	/// ⚠️ **Never** given back by hand: it travels with the request so that
 	/// every way a request can end — disconnect, timeout, a parse error, a
 	/// handler returning early — gives the memory back
 	/// (`/docs/design/media/legacy-upload-concurrency.md` §2).
@@ -95,7 +95,7 @@ pub(super) type PathParam = SmallString<[u8; 32]>;
 ///         `/_matrix/media/v3/upload`
 /// Return:
 ///     Result<(Head, axum::body::Body)>  everything but the body, and the body
-///     itself still unread — 🚫 not one byte of it is in memory yet
+///     itself still unread — **not** one byte of it is in memory yet
 #[tracing::instrument(name = "head", level = "trace", err(level = "debug"))]
 pub(super) async fn to_head_and_body(
 	request: http::Request<axum::body::Body>,
@@ -178,11 +178,11 @@ pub(super) fn is_whole_file_upload<T: IncomingRequest + 'static>() -> bool {
 
 /// What one federation transaction may legitimately be.
 ///
-/// ⭐ Derived, 🚫 not configured: the protocol already says how large it can
+/// ⭐ Derived, **not** configured: the protocol already says how large it can
 /// get — at most `PDU_LIMIT` events of at most `MAX_PDU_BYTES` each — so there
 /// is no number for an operator to pick. The doubling is the allowance for the
-/// EDUs riding in the same transaction (up to `EDU_LIMIT` of them, and 🚫
-/// nothing caps an EDU's size) plus the JSON frame around them.
+/// EDUs riding in the same transaction (up to `EDU_LIMIT` of them, and
+/// **nothing** caps an EDU's size) plus the JSON frame around them.
 ///
 /// ⚠️ If this ever refuses a real transaction it will be the first suspect:
 /// `config/check.rs` refuses `max_request_size` under 10 MB on the grounds
@@ -272,7 +272,7 @@ pub(super) fn book_upload_memory(services: &Services, head: &Head) -> Result<Res
 		.and_then(|length| length.to_str().ok())
 		.and_then(|length| length.parse::<usize>().ok());
 
-	// 🚨 Refused on the declaration alone, 🚫 not clamped to the maximum and
+	// 🚨 Refused on the declaration alone, **not** clamped to the maximum and
 	// booked: clamping spends the budget — and then the bandwidth to read that
 	// much — on a request that cannot be accepted whatever arrives
 	// (`/docs/design/media/legacy-upload-concurrency.md` §2.7).
@@ -296,7 +296,7 @@ pub(super) fn book_upload_memory(services: &Services, head: &Head) -> Result<Res
 			}),
 			"The server is already holding as much upload as it may; try again shortly.",
 		),
-		// 🚫 Not 429: no amount of retrying makes a request smaller than it
+		// **Not** 429: no amount of retrying makes a request smaller than it
 		// is, so inviting a retry loop would be worse than saying no.
 		| BudgetError::LargerThanBudget => err!(Request(TooLarge(
 			"Upload declares more than the server may hold at once ({} bytes).",
@@ -405,7 +405,7 @@ mod json_limit_tests {
 
 	const CONFIGURED: usize = 2 * 1024 * 1024;
 
-	// 🚫 Never parsed, so there is no allowance to compare a body against.
+	// **Never** parsed, so there is no allowance to compare a body against.
 	#[test]
 	fn an_upload_body_has_no_json_allowance_because_it_is_never_parsed() {
 		assert_eq!(find_json_body_limit::<create_content::v3::Request>(CONFIGURED), None);

@@ -26,11 +26,11 @@ txn.execute();
 ```
 
 ⭐ **兩個集合由構造相等**，不是靠兩處各算一次然後希望一致（A4）；而且沒有「放掉了但還沒刪」的中斷窗口。
-🚫 整段批次的 `release_range` 整個刪掉了 —— 它「不讀事件內容」正是它不可能做對的原因。
+整段批次的 `release_range` 整個刪掉了 —— 它「不讀事件內容」正是它不可能做對的原因。
 
 📎 **順帶修掉一條沒人注意到的**：backfilled 持有者的 `g_seq` 是**負數**（`PduCount::Backfilled` 建構時保證 ≤ 0），
 低於**任何**正的 `until` ⇒ 原本**每一次**清歷史都把整個 backfill 回來的歷史的持有者全部釋放，
-**跟邊界設在哪裡無關**。A 語意下「保留的就不放」自動涵蓋它，🚫 不需要 backfill 特例。
+**跟邊界設在哪裡無關**。A 語意下「保留的就不放」自動涵蓋它，**不需要** backfill 特例。
 
 ## 3. 每房成員頭像：為什麼鍵在 `(room, user)` 而不是事件
 
@@ -53,7 +53,7 @@ txn.execute();
 | 🚨 只有「成為當前狀態」能移動它 | 守衛 `count.into_signed() > 0`。📎 **不是現在的依賴**（`backfill_pdu` 之後的 `match` 只處理 `RoomMessage`），那道閘是給以後加 member 分支的人。📌 維護者的規則：「**backfilled 你就不應該去做任何 release media 的事**」—— ⭐ 單向（只加、永不放）是可逆的那一邊 |
 
 📎 離開房間：`leave` 通常沒有 `avatar_url` ⇒ swap 成「沒有」⇒ 那張圖被放掉。那是刻意的語意。
-🚫 **不加禁用旋鈕**（維護者 2026-10-04）：既然有 swap 機制，功能就讓用。
+**禁止加禁用旋鈕**（維護者 2026-10-04）：既然有 swap 機制，功能就讓用。
 
 ## 4. ✅ 不需要遷移，而理由不是「從沒上線」—— 是 `mxc_managed`
 
@@ -75,7 +75,7 @@ if self.managed_since(mxc).await.is_none() { return false; }
 
 | 既有資料庫 | 有 `mxc_managed` 嗎 | 每房頭像有危險嗎 |
 |---|---|---|
-| 從 Conduit／conduwuit／上游 tuwunel **匯入** | 🚫 **一列都沒有** | ✅ **沒有** —— 它的媒體**永遠不會被自動刪** |
+| 從 Conduit／conduwuit／上游 tuwunel **匯入** | **一列都沒有** | ✅ **沒有** —— 它的媒體**永遠不會被自動刪** |
 | 本 fork 自己寫的、**有** `mxc_managed` 但**還沒有** `RoomAvatar` 的版本區間 | ✅ 有 | 🚨 有 —— ⭐ **而這一類不存在：這個 fork 從來沒有上線過** |
 
 ⭐ **而 `migrations/` 這個資料夾主要服務的正是第一列**（`import_conduit_knocks`、
@@ -85,7 +85,7 @@ if self.managed_since(mxc).await.is_none() { return false; }
 ⚠️ **我先寫了那支 walk，再拿掉**（`3bf066c38` 加、`683c2279e` 拿掉）。當時的理由是「遲早會有資料比程式老」——
 ⭐ **那句話沒錯，錯在我沒去看刪除那一端**：到的時候那些媒體**沒有 `mxc_managed`**，所以不在刪除的範圍裡。
 📎 真的有一天需要它，做法是走每個房間的**當前成員狀態**（`room_state_keys(room, m.room.member)` →
-`get_member` 的 `avatar_url`），🚫 不走歷史事件，鎖與 append 路徑同形。
+`get_member` 的 `avatar_url`），**不走**歷史事件，鎖與 append 路徑同形。
 
 ## 5. ⏳ 還沒決定的一件
 

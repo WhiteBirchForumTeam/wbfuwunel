@@ -85,7 +85,7 @@ data  {"errcode":"M_FORBIDDEN","error":"You don't have permission to post that t
 | 請求 data | 空 |
 | 回覆 data | `{"event":{…},"events_before":[…],"events_after":[…],"state":[…],"start":"…","end":"…"}` |
 
-⚠️ `filter` 在 Matrix 的 URL 裡就是一段 JSON **字串**，所以在 meta 裡也要是字串，🚫 不要放 JSON 物件（物件不是合法的 query 值，會 `InvalidRequest`）。
+⚠️ `filter` 在 Matrix 的 URL 裡就是一段 JSON **字串**，所以在 meta 裡也要是字串，禁止放 JSON 物件（物件不是合法的 query 值，會 `InvalidRequest`）。
 **會怎麼被拒**：事件不存在或看不到 → `NotFound`（404）。
 
 ## `0x26`–`0x28` Relations —— 一則事件被什麼關聯了（批 3）
