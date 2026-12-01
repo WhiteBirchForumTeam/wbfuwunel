@@ -319,6 +319,59 @@ per-address 的強度等於 `client_ip` 的可信度（見 [/docs/design/wire/pa
 **從來沒問 `locked_check`** ⇒ 被鎖定的帳號可以透過 OAuth 換到新的 access token。⭐ 四份審查都沒
 抓到它，因為它們看的是鎖；⇒ 刪掉複製品改呼叫 `refresh_session`（§3.8）。
 
+
+### 2.20 ✅ `Event/Seek`：從一個錨點往一個方向讀一扇窗（[/docs/design/events/seek-window.md](../events/seek-window.md)，issue #64，設計 PR #128、實作 PR #129，2026-12-01 合併）
+
+**缺的能力不是過濾，是「窗從哪一端開始填」。** `Recent` 的 `cg_seq` 本來就是「只要比它新」的
+過濾器，但它的窗一律從**最新那端**往回填；而 `g_seq` 是**全域**號碼（房裡下一則可能是 51、也可能
+是 5000），⇒ client **算不出**「這個位置之後第 20 則」的號碼，拿 `Recent` 兜不出往新的窗。
+底層的正向迭代器（`timeline::pdus`）本來就在，`Recent` 用的是它的反向版。
+
+形狀由維護者 2026-11-18 定（第一版提案「在 `Recent` 加一個 `after` 欄位」被否決，理由是**回應順序
+會變成取決於 client 填了哪個欄位**）：
+
+| | |
+|---|---|
+| `room_id` | 🔴 必填，**剛好一個房**；不在那個房 → `Forbidden` |
+| 錨點 | 🔴 `event_id` 與 `g_seq` **剛好給一個**；都給／都不給 → `InvalidRequest`（都給時**不挑優先**：那會讓答案取決於 server 先讀哪個欄位）|
+| `direction` | 🔴 必填，`newer` ／ `older`，**故意沒有預設值** |
+| `limit` | 預設 **20**（`wbf_seek_default_limit`；320 是「批量抓全域聊天室」的數字，那是 `Recent` 的事），上限沿用 `wbf_recent_max_limit` |
+
+🔴 **窗含錨點那則，兩個方向都含**（維護者指定）：跳過去而畫面上沒有那一則，client 還得再發一次把它
+補回來，而那正是這支要省掉的來回。
+⭐ **掃描只有一份**：`collect_window` 多一個 `WindowSpec { fill, from, stop_at, limit }`，`Recent`
+兩個呼叫端固定 `Fill::Older`、語意零回歸。錨點翻不到**一律 `NotFound`**（不存在／outlier／別房／
+看不到 —— 故意不分，否則任何人都能拿一個 event id 去問，從回答的差別推出「有這麼一則」），而且
+**先驗房、後驗錨點**，否則「那個房裡有這則」會洩漏給不在房裡的人。
+
+🚨 **實作推翻了設計文件 §7 原本寫的一件事**（原文留著對照）：`pdus`／`pdus_rev` 的游標是**不含**的
+（`pdu_count_to_id` 裡 `count.saturating_inc(dir)`，註解寫著 `// +1 so we don't send the base
+event`）⇒「窗含錨點」要自己做：`scan_start_including` 把游標往**反方向**退一格，而那條單元測試就是
+在釘它。📎 連帶確認 `Recent` 的 `before` 是不含的 ⇒ 重疊只有 `Seek` 有，而那是刻意的。
+
+⚠️ **行為與限制**：
+- **續接會重疊一則**：下一窗帶 `g_seq = ls`，而窗含錨點 ⇒ 上一窗的最後一則是下一窗的第一則。
+  client 本來就要按 `g_seq` 去重（`Subscribe`／`Push` 也會撞到同一則），而那則同時是**續接檢查**。
+- **`more = false` 在兩個方向意思不一樣**：`older` 碰到的是本站副本的開頭（靜止），`newer` 是
+  「問的那一刻追到最新了」，之後的事件由 `Subscribe`／`Push` 送達。
+- `Hello` 多宣告 `"seek"` 與 `seek_default_limit`（**client 讀它**，禁止把 20 寫死）。
+- 🔲 **`/docs/design/wire/wbf-vectors.json` 的 `seek_*` 向量還沒寫** —— 等 client 要接的時候補。
+- 🔲 **中心窗**（一次回「往舊 N ＋ 錨點 ＋ 往新 M」）不在這支：`0x03 Batch` 只有一組
+  `fs`／`ls`／`more`，而它被三個 subtype 共用。📎 兩邊都含錨點 ⇒ 發兩次請求拼起來不缺中間那則。
+- 🔲 **outlier 那條 `NotFound` 沒有測試**（e2e 上不好造），靠 `get_pdu_id` 只讀 `eventid_pduid`
+  而 outlier 在 `eventid_outlierpdu` 的結構保證。
+
+📕 **三輪審查（最後四個 APPROVED）抓到五條，兩條是「我寫下的教訓自己沒執行」**：
+① 缺 `limit` 時 `default` 不夾 `max`（修在**併成一份**的 `count_field` —— 原本兩份逐 byte 相同，
+而這支自己在兩個地方寫著「複製品會漂移」）；② `Hello` 宣告的預設沒跟著夾（而那個症狀是我自己寫在
+`count_field` 的註解裡的）；③ `Batch` 的 data 順序兩份規範把 `fs ≥ ls` 寫成**不變量** ⇒ 照它寫驗證
+的 client 會拒絕合法的 `newer` 回應；④ `Seek` 漏在 §2.2 的 `id` 型別表與 §4.1 的會話清單；
+⑤ **`Head::cmp` 的 `Newer` 分支沒有任何東西在驗**（單一房 ⇒ heap 裡最多一個元素，拿掉 `.reverse()`
+全套綠）—— 跟我前一輪才替 `is_before_stop` 補測試的理由一模一樣。
+⭐ 而**變異驗證自己也抓到一條**：把錨點的**可見性**檢查整段拿掉，67 條全綠 ⇒ 那條路徑原本沒有任何
+東西在驗，為它補了 `[1.10q]`（一次驗三件，因為只驗 `NotFound` 的話，任何「把錨點全拒掉」的 bug
+也會讓它綠）。
+
 ## 3. 候選（要不要做，由維護者決定）
 
 | 項目 | 一句話 | 前提 / 觸發條件 |
