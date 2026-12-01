@@ -120,7 +120,7 @@ server **不記任何跨請求的狀態**，下一窗是 client 再叫一次 `Re
   - `bc`（batch count）：這個 Batch 幾則。
   - `fs`／`ls`（first／last g_seq）：這批**第一則與最後一則**的 `g_seq`。往舊的窗裡那就是最新與最舊，
     最後一個 Batch 的 `ls` 就是下一窗的 `before`。
-    ⚠️ **定義是「第一／最後」而不是「最新／最舊」**：§2.5 的往新的窗裡順序是反的，而這兩個欄位
+    ⚠️ **定義是「第一／最後」而不是「最新／最舊」**：[/docs/design/events/seek-window.md](seek-window.md) §4 的 `newer` 窗裡順序是反的，而這兩個欄位
     不該因為方向換一套意思（原本寫成「最新與最舊」，那是把方向寫進了欄位定義）。
   - `r`（remain）：這批之後這一窗還剩幾則；**`r = 0` 就是這一窗結束**，沒有 `IS_LAST`、沒有結束用的 pack。
     ⚠️ **一窗結束、甚至空窗，講的是「本站這份副本沒有更舊的了」，不是「這個房間沒有更舊的了」。** Matrix 的房間沒有 home server：
@@ -128,7 +128,7 @@ server **不記任何跨請求的狀態**，下一窗是 client 再叫一次 `Re
     HTTP `/messages` 往回翻到邊界時會去聯邦抓（`backfill_if_required`），`Recent` **不會**。
     📎 今天 `allow_federation = false`，每個房的第一則必然是本站寫的 `m.room.create`，所以兩者沒有差別；
     等哪天開了聯邦，client 🚫 不要把「窗到底了」讀成「這個房間沒有更早的歷史」—— 那時最後一個 Batch 會多一個明確的邊界旗標（相容的增補），要更早的歷史走 `/messages`。
-  - `more`：這一窗停在**上限**（`limit` 或 `wbf_window_max_bytes`），更舊的可能還有；`false` = 停在沒有事件了。同一窗每個 Batch 都一樣（PR #53，欄位語意的權威在 [/docs/design/wire/pack-pipeline.md](../wire/pack-pipeline.md) §6.2）。
+  - `more`：這一窗停在**上限**（`limit` 或 `wbf_window_max_bytes`），**行進方向上**可能還有（`Recent` 永遠是更舊的；`Seek` 的 `newer` 是更新的，見 [/docs/design/events/seek-window.md](seek-window.md) §4）；`false` = 停在沒有事件了。同一窗每個 Batch 都一樣（PR #53，欄位語意的權威在 [/docs/design/wire/pack-pipeline.md](../wire/pack-pipeline.md) §6.2）。
   - 不變量：`tc = 已送 + bc + r`。空窗（`tc = 0`）送一個 `bc = 0, r = 0, fs = ls = 0` 的 Batch。
 - data：`bc` 則事件，每則 **u32 大端長度 ＋ 事件 JSON bytes**（不是 JSON 陣列：client 切事件只看四個 byte，不掃逗號、不先 parse 整段），
   新到舊排。事件是完整的 `Pdu` 格式，含 `room_id`；`unsigned` 帶 `r_seq`、`g_seq`。一個 Batch 的 data 另受 `wbf_data_max_bytes` 限，
