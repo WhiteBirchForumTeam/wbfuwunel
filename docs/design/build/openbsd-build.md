@@ -11,12 +11,13 @@
 
 | 項目 | 7.9（上游文件） | 8.0（這次實測） |
 |---|---|---|
-| Rust | release 的套件是 1.94.1，比 `rust-version = "1.95.0"` 舊，要從 `-current` 拿 | **release 的套件 `rust-1.98.1` 就夠**，不用碰 `-current` |
+| Rust | release 的套件是 1.94.1，比 `rust-version = "1.95.0"` 舊，要從 `-current` 拿 | **release 的套件 `rust-1.98.1` 就夠**，不用碰 `-current`。但這是系統的 rustc，不是 `/rust-toolchain.toml` 釘的 `1.95.0`：OpenBSD 是 Rust 的 tier 3 平台，官方不發行編好的工具鏈，只能用套件（上游 7.9 那份也是）。證明的是版本下限滿足，不是用了專案釘的編譯器；lint 結果和 debug 行為不保證跟 1.95.0 一樣 |
 | LLVM（`rust-librocksdb-sys` 的 bindgen 要 libclang） | `llvm-21.1.8p4`，`LIBCLANG_PATH=/usr/local/llvm21/lib` | `llvm-22.1.8p10`（套件庫也有 `llvm-21.1.8p7`），`LIBCLANG_PATH=/usr/local/llvm22/lib`。`pkg_add` 一樣要寫完整版本，不然會說名稱不明確 |
-| CMake、GNU make | 列在「驗證過、不是最少」的組合裡 | **沒用到**。這次裝了 `cmake-4.3.5v1`、`gmake-4.4.1p0`，但整個 `build/` 目錄沒有 `CMakeCache.txt`，任何 build script 的輸出都沒有呼叫 cmake 或 make；`aws-lc-sys` 的輸出是 `Building with: CC`（在 Windows 上它用 CMake，見 [/docs/design/build/windows-build.md](windows-build.md)）。所以 8.0 上最少只要 LLVM |
-| 執行時連的函式庫 | `libc.so.103.0`、`libc++.so.12.0`、`libc++abi.so.9.0` | `libc.so.104.0`、`libc++.so.13.0`、`libc++abi.so.10.0`、`libpthread.so.28.1`、`libm.so.10.1`，加上 `/usr/libexec/ld.so` |
+| CMake、GNU make | 列在「驗證過、不是最少」的組合裡 | **沒用到**。這次裝了 `cmake-4.3.5v1`、`gmake-4.4.1p0`，但整個 `build/` 目錄沒有 `CMakeCache.txt`，任何 build script 的輸出都沒有呼叫 cmake 或 make；`aws-lc-sys` 的輸出是 `Building with: CC`（在 Windows 上它用 CMake，見 [/docs/design/build/windows-build.md](windows-build.md)）。所以**這次的建置**沒有用到它們。最少的依賴組合**沒有實測**（沒有拔掉 cmake、gmake 再重編一次），很可能只要 LLVM |
+| 執行時連的函式庫 | `libc.so.103.0`、`libc++.so.12.0`、`libc++abi.so.9.0`、`libpthread.so.28.1`、`libm.so.10.1` | `libc.so.104.0`、`libc++.so.13.0`、`libc++abi.so.10.0`、`libpthread.so.28.1`、`libm.so.10.1`（這次的 `ldd` 還列了 `/usr/libexec/ld.so`，上游的輸出沒有這一行） |
 
-函式庫的主版本隨 OpenBSD 版本換：**升級 OpenBSD 之後要重編**，舊版編的執行檔找不到它連結的 `libc.so` 主版本。
+兩版都連這五個；`libc`、`libc++`、`libc++abi` 的主版本換了，`libpthread`、`libm` 沒換。
+主版本會隨 OpenBSD 版本換：**升級 OpenBSD 之後要重編**，舊版編的執行檔找不到它連結的 `libc.so` 主版本。
 `/usr/local/lib` 的東西一個都沒用到：LLVM 只在建置時需要，跑的那台可以不裝。
 
 ## 建置
@@ -57,13 +58,14 @@ cargo build --release --locked -j4 -p tuwunel --no-default-features \
 
 ## 執行時不需要 shell
 
-為了之後放進 chroot 查過原始碼。執行時會開外部程式的只有兩處，都不經過 shell：
+為了之後放進 chroot 查過原始碼。**掃的是這個 repo 的 `src/`**（找 `process::Command`），依賴的 crate 沒有掃。
+在 `src/` 裡，執行時會開外部程式的只有兩處，都不經過 shell：
 
 - 管理指令的重啟（`src/main/restart.rs`）：用 `exec` 換成同一支執行檔。放進 chroot 時，執行檔在 chroot 裡也要在同一個路徑，不然重啟會失敗；也可以改由 rc.d 從外面重啟。
 - 影片縮圖（`src/service/media/video.rs`）：由 `media_video_thumbnail_command` 指定的外部程式（範例是 ffmpeg）。**預設是空的，空的就不執行任何程式。**
 
 `Command` 其他的出現處（`src/macros/`、各個 `tests`）只在編譯或測試時用。
-所以 chroot 裡可以不放 shell 和任何指令，只放 `ld.so`、上表的函式庫、執行檔、設定、資料目錄；
+所以就這個 repo 的程式來看，chroot 裡可以不放 shell 和任何指令（依賴的 crate 會不會在執行時開程式，要另外查，或在 chroot 裡實跑確認），只放 `ld.so`、上表的函式庫、執行檔、設定、資料目錄；
 要聯邦的話還要 `/etc/resolv.conf`，和對外 TLS 用得到的憑證。
 
 ## 在 OpenBSD 上寫測試腳本的坑
