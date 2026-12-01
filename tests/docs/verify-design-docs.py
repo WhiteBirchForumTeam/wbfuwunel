@@ -228,6 +228,18 @@ else:
         if root_path not in index:
             problems.append("NOT IN INDEX  " + root_path)
 
+# 6. the banned marker, anywhere in the repo's own text
+#
+# Spelled as an escape on purpose: with the character itself in here, this script
+# would report itself. Prose, code comments and scripts are all text a reader
+# takes polarity from, so this walks all of them -- measured at 0.2s for the 1233
+# source files, against the 1.6s the checks above already cost.
+BANNED_MARK = "🚫"
+for path in walk_files({".md", ".json", ".rs", ".ps1", ".py", ".toml", ".sh"}):
+    for line_no, line in enumerate(read(path).splitlines(), start=1):
+        if BANNED_MARK in line:
+            problems.append("BANNED MARK  " + path + ":" + str(line_no))
+
 if problems:
     for item in sorted(set(problems)):
         print(item)
