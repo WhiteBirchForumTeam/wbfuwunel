@@ -21,6 +21,14 @@
                  front of an affirmative sentence, which reads as the opposite
                  of what was meant.
 
+🔴 **A check that never reports is worse than no check**: `NOT IN INDEX` was dead
+from the day it was written until 2026-12-03 (see the comment above it), and it
+read as a passing gate the whole time. So when you add or change a check here,
+prove it reports: write a file that should fail, run this, see the line, delete
+the file. The two newest checks were proven that way --
+`docs/zz-probe.md` holding the banned sign, and a `docs/design/<category>/x.md`
+with no row in the index -- and both printed their code with exit 1.
+
 Run from the repo root: `python tests/docs/verify-design-docs.py`. Exit code 1 lists
 every problem. CLAUDE.md D asks for a script that walks the whole repo after a rename,
 because a stale name in a link or a comment never fails the build -- this is it.
@@ -223,6 +231,15 @@ for path in walk_files({".md", ".rs", ".ps1", ".toml"}):
                 )
 
 # 5. every design doc must be reachable from the index
+#
+# 🚨 This check was dead from the day it was written until 2026-12-03. It asked
+# for `len(parts) >= 5` and `parts[1:3] == ["docs", "design"]`, which fits a path
+# that still carries the walk's leading "." -- and `os.path.normpath` strips that,
+# so every single document took the `continue` and the loop body never ran. It
+# surfaced the way a dead check always does: a document really was missing from
+# the index (/docs/design/build/openbsd-build.md, PR #130) and this said ALL
+# CLEAR. The lesson is in the shape, not the arithmetic: a check that can only
+# report when a condition holds needs a test that makes it report.
 index_path = os.path.join("docs", "design", "index.md")
 if not os.path.exists(index_path):
     problems.append("MISSING    docs/design/index.md")
@@ -230,11 +247,11 @@ else:
     index = read(index_path)
     for path in walk_files({".md", ".json"}):
         parts = os.path.normpath(path).split(os.sep)
-        if len(parts) < 5 or parts[1:3] != ["docs", "design"]:
-            continue
+        if parts[:2] != ["docs", "design"] or len(parts) < 4:
+            continue  # not a categorised design doc
         if parts[-1] == "index.md":
             continue
-        root_path = "/" + "/".join(parts[1:])
+        root_path = "/" + "/".join(parts)
         if root_path not in index:
             problems.append("NOT IN INDEX  " + root_path)
 
