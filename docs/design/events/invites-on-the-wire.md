@@ -332,7 +332,7 @@ if was_invited && ends_invite(&membership) {      // 🔴 推一次
 🚨 **第一版把它掛在每個 match 分支上，於是漏掉 `Knock`** —— 而 `mark_as_knocked` 一樣會
 `del_raw(userroomid_invitestate)`。⭐ **漏掉不是意外，是那個形狀的必然**：下一個加分支的人也會漏。
 📌 `ends_invite` ＝ `matches!(Join | Leave | Ban | Knock)`，**一處清單**，對得上「哪三個
-`mark_as_*` 會清掉那一列」；禁止推 `_ => {}` 那個分支，因為它根本沒刪，推了就是說謊。
+`mark_as_*` 會清掉那一列」；`_ => {}` 那個分支**不推**，因為它根本沒刪，推了就是說謊。
 
 **被邀請**那條在 `MembershipState::Invite` 的分支裡，`mark_as_invited` **之後**推
 （要把剛寫進去的 state 讀回來，§5.2）。
@@ -382,12 +382,12 @@ without its cleanup」⇒ **註解宣稱的性質它並不具備**，於是加�
 
 ## 9. 不做什麼
 
-- 禁止**改 `invite_state` 的縮減邏輯**（Matrix 規格定的那幾個 type）—— §6 只砍掉**不合法或多餘**的。
-- 禁止**把被邀請的房塞進 `/joined_rooms`**（橋過去的端點，改它就是破 Matrix 契約）。
+- **不改** `invite_state` 的縮減邏輯（Matrix 規格定的那幾個 type）—— §6 只砍掉**不合法或多餘**的。
+- **不把**被邀請的房塞進 `/joined_rooms`（橋過去的端點，改它就是破 Matrix 契約）。
   📎 要一個「我所有的房 ＋ 成員狀態」的清單，那是另開一個原生 `Room/List`，不是改那支。
-- 禁止**改房間版本號的語意** —— 被邀請者算不算進裝置清單在
+- **這一支不改**房間版本號的語意 —— 被邀請者算不算進裝置清單在
   /docs/design/keys/invite-key-scope.md，另一支。
-- 禁止**給新的 server → client subtype 加 feature 旗標**（不像 `Event/DeviceChanged`）：
+- **不給**新的 server → client subtype 加 feature 旗標（不像 `Event/DeviceChanged`）：
   擋錯了的失敗方式**正是這個功能要修的 bug**（client 靜默收不到邀請），而
   `DeviceChanged` 被擋是因為它的內容只對做 E2EE 版本比對的 client 有意義、而且**要先算**。
   ⭐ 協定本來就要求 client 忽略認不得的 frame。
@@ -435,7 +435,7 @@ without its cleanup」⇒ **註解宣稱的性質它並不具備**，於是加�
 | 日期 | 定了什麼 |
 |---|---|
 | 2026-10-07 | meta ＋ data 分開；`sc: 0` 的取捨 |
-| 2026-10-09 | 禁止**併進訊息那條線**（§4）；**仿 `Subscribe` 但給水位**，另開一條訂閱；補窗語意「每要一批就回還剩多少」；方向我挑（§5.1 挑了舊→新）；**(甲) 每次連線一輪完整快照**，不留跨連線水位（§3.3）|
+| 2026-10-09 | **不併進**訊息那條線（§4）；**仿 `Subscribe` 但給水位**，另開一條訂閱；補窗語意「每要一批就回還剩多少」；方向我挑（§5.1 挑了舊→新）；**(甲) 每次連線一輪完整快照**，不留跨連線水位（§3.3）|
 
 📕 **收回的號碼**：第一版用過 `Event/Invited`（`0x14`/`0x08`）、`Event/InviteGone`（`0x14`/`0x09`）、
 `Room/InvitedRooms`（`0x13`/`0x01`）—— 三個**全部收回**，`0x13 Room` 回到「沒有原生 subtype」。
