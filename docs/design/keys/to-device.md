@@ -72,10 +72,10 @@ client 得讓兩個資料庫原子性地一起 commit —— 兩個 db、兩套�
 
 | subtype | 方向 | meta | data | 順序類別 |
 |---|---|---|---|---|
-| `0x01 Fetch` | client → server | `{ "limit": 1000? }`；`id` 由 client 選。⭐ **不帶 `cd_seq` 就是正確的叫法**：從佇列**最舊的還沒銷毀的**一則開始、舊→新。`cd_seq` 仍然收（見 §3.1.2），🚫 client 不該送 | 無 | 無序 |
+| `0x01 Fetch` | client → server | `{ "limit": 1000? }`；`id` 由 client 選。⭐ **不帶 `cd_seq` 就是正確的叫法**：從佇列**最舊的還沒銷毀的**一則開始、舊→新。`cd_seq` 仍然收（見 §3.1.2），禁止 client 送 | 無 | 無序 |
 | `0x02 Batch` | **server → client** | `{ "tc", "bc", "ot", "nt", "counts": [...], "r", "more" }`；`id` 抄 `Fetch`，`seq` 從 0 嚴格 +1；`more` = 這窗停在上限（`limit` 或 `wbf_window_max_bytes`）、後面可能還有（PR #53） | `bc` 則事件，u32 大端長度 ＋ JSON | 有序 |
 | `0x03 ItemsDestroy` | client → server | `{ "tc": <筆數> }`；`id` 由 client 選 | **`tc` × 8 byte**，每個是一個 u64 大端的 count（§5.1） | 無序 |
-| `0x04 Subscribe` | client → server | `{ "device_id": "…" }`；`id` 由 client 選。`cd_seq` 仍然收（補窗用，見 §3.1.2），🚫 client 不該送 —— 訂閱完自己 `Fetch{}` 一次就好 | 無 | 無序 |
+| `0x04 Subscribe` | client → server | `{ "device_id": "…" }`；`id` 由 client 選。`cd_seq` 仍然收（補窗用，見 §3.1.2），禁止 client 送 —— 訂閱完自己 `Fetch{}` 一次就好 | 無 | 無序 |
 | `0x05 Unsubscribe` | client → server | `{}` | 無 | 無序 |
 | `0x06 Push` | **server → client** | `{ "bc", "ot", "nt", "counts": [...], "gap": bool }`；`id` 抄 `Subscribe`，`seq` 每推一次 +1；`Subscribe{cd_seq}` 的補窗被上限截斷時，它的第一個 `Push` 帶 `gap: true`（PR #53） | 同 `Batch` 的切法 | 事件驅動 |
 | `0x07 ItemsDestroyed` | **server → client** | `{ "tc", "bc" }`；`id` 抄 `ItemsDestroy` | **`bc` × 8 byte**，銷毀掉的 count（§5.2） | 無序（一個命令一則） |
@@ -90,7 +90,7 @@ client 得讓兩個資料庫原子性地一起 commit —— 兩個 db、兩套�
 
 **② `fs`／`ls` 換成 `ot`／`nt`**（維護者 2026-09-10 定的縮寫）。`Event` 那邊 `fs`／`ls` 的定義是
 「這批**最新**／**最舊**的 `g_seq`」——**語意的，不是位置的**。順序一翻，同一組名字會指到相反的東西。
-🚫 **不要把 `ot`／`nt` 跟 `fs`／`ls` 混用，兩邊順序相反**：`ot` = 這批最舊的 count，`nt` = 這批最新的。
+**禁止把 `ot`／`nt` 跟 `fs`／`ls` 混用，兩邊順序相反**：`ot` = 這批最舊的 count，`nt` = 這批最新的。
 
 **③ 多一個 `counts` 陣列。** `Event` 的每則事件自己的 `unsigned` 裡有 `g_seq`；to-device 沒有那個位置，
 所以 meta 帶 `counts: [c1, c2, …]`（`bc` 個，跟 data 的事件一一對應）。
@@ -122,7 +122,7 @@ client 原提案有一個 `to`（只要比它舊的）。維護者 2026-09-11 �
 
 **翻頁**：一窗收完（`r = 0`）之後 **`ItemsDestroy` 這窗，再不帶 `cd_seq` 叫下一次** ——
 銷掉的不會再回來（`destroy_to_device_items` 是真的 `del`），所以下一次的「最舊」自然就是下一窗。
-🚫 **不要拿上一窗的 `nt` 當 `cd_seq`**：那正是 §2 那三條漏金鑰的路。
+**禁止拿上一窗的 `nt` 當 `cd_seq`**：那正是 §2 那三條漏金鑰的路。
 
 ⚠️ **`cd_seq` 這個欄位保留、但 client 不該送**（維護者 2026-09-26 定，不做 breaking change）。
 留著的代價是那個把手還在，所以這裡把它寫成**明確的反面教材**而不是一個選項：
@@ -148,7 +148,7 @@ client 原提案有一個 `to`（只要比它舊的）。維護者 2026-09-11 �
 ⭐ 那不是 client 的事，是**入口沒擋**：受害者無法自救的卡死不算「client 要處理的事」。
 
 ✅ **修法：在入口擋**（維護者 2026-09-29 定）—— 存進佇列之前就檢查單則大小，超過就拒絕，
-讓發送方立刻知道，而不是把一個解不開的死結留給收訊那一台。🚫 **不是**在讀取端加「跳過」語意
+讓發送方立刻知道，而不是把一個解不開的死結留給收訊那一台。**不是**在讀取端加「跳過」語意
 （那會違反上面那條，而上面那條本身是對的）。
 
 門檻：**`wbf_data_max_bytes` 減四**（pack 裡每則事件的長度前綴）。⭐ **出得去的上限就是進得來的上限**
@@ -161,7 +161,7 @@ client 原提案有一個 `to`（只要比它舊的）。維護者 2026-09-11 �
 |---|---|---|
 | HTTP 指名裝置 | **413 `M_TOO_LARGE`** | 送的人是唯一能處理的人 |
 | HTTP `AllDevices` | **先檢查一次再寫** | 訊息對每台都一樣；寫了一半才拒絕會在那幾台留下卡死的佇列 |
-| 聯邦 EDU | **跳過該則 ＋ `warn!`** | 🚫 不讓整筆交易失敗 —— 一筆帶很多 EDU，整筆失敗會讓對方**無限重送**。丟一則的代價是目標少一把金鑰；放行的代價是那台裝置永久卡死。⚠️ 聯邦沒有地方回逐則的拒絕，所以只能記 log —— 這是取捨，不是漏掉 |
+| 聯邦 EDU | **跳過該則 ＋ `warn!`** | **不讓**整筆交易失敗 —— 一筆帶很多 EDU，整筆失敗會讓對方**無限重送**。丟一則的代價是目標少一把金鑰；放行的代價是那台裝置永久卡死。⚠️ 聯邦沒有地方回逐則的拒絕，所以只能記 log —— 這是取捨，不是漏掉 |
 
 📌 檢查在 `next_count()` **之前**，所以被拒的訊息連序號都不佔。驗在 e2e12 情境 4。
 
@@ -195,7 +195,7 @@ producer 繞得過去 —— 三條入口各自再檢查一次只是為了**早�
 B 那邊還在處理就沒得救了。所以同時只有一條 —— 但「哪一條」的答案是**最後訂的那條**。
 
 - server 有一張 **`device_id → connection_id`** 的綁定（實作上是串流註冊表裡這個裝置的 topic，
-  🚫 **不另外開一張表**：兩張表遲早對不上，而對不上的那天沒有人會收到通知）。
+  **禁止另外開一張表**：兩張表遲早對不上，而對不上的那天沒有人會收到通知）。
 - 🔁 **後來的搶先來的**（維護者 2026-09-12 定）。原本寫的是相反的規則（第二條回 `Conflict`，先來的不動），
   **推翻掉**，理由是**卡死的代價不對稱**：
   | | 搶佔（現在） | 拒絕（原本） |
@@ -215,21 +215,21 @@ B 那邊還在處理就沒得救了。所以同時只有一條 —— 但「哪�
   ⭐ 用**它自己的 id**，所以 client 不必為這件事準備第二套解析：對回自己的訂閱就知道死的是哪一個
   （/docs/design/wire/wire-format.md §3.4）。⚠️ **連線本身不關**：它的房間訂閱照常，只有 to-device 這一路被接手。
 - ⚠️ **這條規則屬於註冊表，不屬於 handler**：建構這個串流時就宣告「一個 topic 一條連線」，
-  進 topic 的**同一把寫鎖內**執行。🚫 不要在 handler 裡「先查有沒有人佔著、再登記」——
+  進 topic 的**同一把寫鎖內**執行。禁止在 handler 裡「先查有沒有人佔著、再登記」——
   那是兩次取鎖，兩條同時來的連線會雙雙看到空的、雙雙進去，綁定等於沒有（PR #42 的 join hook 同型錯誤）。
 - **`Unsubscribe` 解除綁定**（維護者 2026-09-11）：訂閱與綁定是同一件事的兩面 —— 不解除的話，
   那條連線退訂了卻還佔著裝置，其他連線得靠搶佔才進得來，而且沒有任何東西會來收拾它。
 - 🚨 **在同一條連線上換身分（`Session/Login` 換成另一個 user／device）也要解除** —— 而且是**每一條串流都退**，
   不是只退房間（審查者 cirno／rumia／salvia，PR #43）。漏掉的話：舊裝置的 to-device 項目會被推進**現在屬於
   另一個人的**佇列（別人的 Megolm 金鑰送進錯的 session），而且新 session 不是那個 topic 的持有者、銷毀會被拒 ——
-  那個裝置從此卡死。⚠️ 呼叫的是 `Streams::remove_connection`（唯一的全清入口），🚫 **不是**
+  那個裝置從此卡死。⚠️ 呼叫的是 `Streams::remove_connection`（唯一的全清入口），**不是**
   `Event/Unsubscribe` 用的 `unsubscribe_all_rooms` —— 後者的語意是「不聽房間了」，把 to-device 一起清掉是另一回事。
 - 連線結束時也解除（RAII，跟 `ConnectionGuard` 同形），下一條連得上。
-  ⭐ 兩條路都要有：`Unsubscribe` 是說出口的退出，斷線是沒說出口的退出，🚫 不能只接一種。
+  ⭐ 兩條路都要有：`Unsubscribe` 是說出口的退出，斷線是沒說出口的退出，禁止只接一種。
   📎 搶佔存在不代表這兩條可以省：它們是**正常**的歸還路徑，搶佔是**故障**的那條。
 - ⚠️ **`device_id` 必須跟 session 的對得上，對不上回 `Error(Forbidden)`（1302）**（維護者 2026-09-10）。
   連線是 `Session/Login` 換來的，**session 裡那個才是身分的唯一來源**；client 帶進來的只是**明示意圖**。
-  🚫 不驗的話，裝置 A 可以訂閱裝置 B 的 to-device 再叫 server 銷毀 —— 同一個帳號底下的橫向破壞。
+  **不驗**的話，裝置 A 可以訂閱裝置 B 的 to-device 再叫 server 銷毀 —— 同一個帳號底下的橫向破壞。
 - 📎 **為什麼還要 client 報**（session 已經知道）：它保護 client 不被自己的 bug 害死 ——
   client 若拿著錯的 `device_id`，沒有這道比對時 server 會照 session 正確地同步，而 client 把金鑰匯進
   **另一個 crypto store**，然後那些項目已經被銷毀，救不回來。一次登記多一個字串，換 fail closed。
@@ -251,7 +251,7 @@ client：在清單裡的 → 本地是唯一真相；不在清單裡的 → 遠�
 - ⭐ **`Ack` 只表示「收到命令」**，不表示刪除完成 —— 這是維護者 2026-09-11 的更正，本來的 `Ack{until}`
   同時兼任兩件事，而其中一件會失敗。
 - ⭐ **只有一種結果封包**（`ItemsDestroyed`）。沒刪掉的**由 client 相減得出**：它手上有送出去的清單，
-  `tc` 又抄回了命令的總數。🚫 不另外發一個「沒刪掉」的封包 —— 同一件事兩個來源會漂。
+  `tc` 又抄回了命令的總數。禁止另外發一個「沒刪掉」的封包 —— 同一件事兩個來源會漂。
 - ⚠️ **一把都沒刪掉，也要回一則 `bc = 0` 的 `ItemsDestroyed`。** 否則「一把都沒刪」跟「server 沒回應」
   在 client 眼裡長得一樣，而那兩件事的處置不同（前者 do nothing，後者是「卡在可能要重試」）。
 - ⭐ **「已經不在了」算銷毀成功**（維護者 2026-09-11）：server 去刪、發現確實不在，就列進 `ItemsDestroyed`。
@@ -263,7 +263,7 @@ client：在清單裡的 → 本地是唯一真相；不在清單裡的 → 遠�
 
 每個 count 是 **u64 大端 8 byte**，一個接一個，`tc` 在 meta。
 
-- 🚫 **不要分隔符號。** `0xFF` 這種分隔會出現在資料裡（count = 255 的最低位就是 `0xFF`），
+- **禁止用分隔符號。** `0xFF` 這種分隔會出現在資料裡（count = 255 的最低位就是 `0xFF`），
   解析端會把一個數字切成兩半。固定寬度本來就不需要分隔：筆數就是 `data.len() / 8`。
 - ⭐ 於是得到一個免費的 fail-closed 檢查：**`tc * 8 != data.len()` → `Error(InvalidRequest)`，一個都不刪。**
   兩邊對不上代表有一端的編碼壞了，那種時候不准動手。
@@ -289,7 +289,7 @@ client：在清單裡的 → 本地是唯一真相；不在清單裡的 → 遠�
 
 ⭐ **銷毀跟著 pack 走，不是跟著窗走**（維護者 2026-09-11）：client 每收到一個 `Batch`／`Push`，
 解包、逐則處理完，就對**那一包的 counts** 發一個 `ItemsDestroy`。整條路都是事件驅動的，
-🚫 不必等一窗（10 包）收齊。
+**不必**等一窗（10 包）收齊。
 
 - 所以**典型的命令是 100 筆、800 byte**（§5.1），不是一窗 1000 筆。
 - ⭐ 這樣「已經處理好、但遠端還留著」的那段窗口最短 —— 一包而不是一窗。
@@ -329,7 +329,7 @@ to-device 一則約 1 KB 又不需要逐則渲染，包大一點反而省來回�
 | `wbf_device_default_batch` | **100** | **一包幾則**（`Fetch` 的回應 `Batch`）。⚠️ **client 不能指定** —— `Fetch` 沒有 `batch` 參數（`Recent` 有），一包裝多少是 server 的事 |
 | `wbf_window_max_bytes` | 8 MiB（**與 `Event` 共用**，PR #53） | **一窗最多幾 bytes**，`Fetch` 與 `Subscribe{cd_seq}` 的補窗都受它；**先於 `limit`**。收滿 bytes 的窗則數少於 `limit` 而且 `more: true` |
 | `wbf_push_max_events_per_pack` | 10（**與 `Event` 共用**） | **server 主動推的一包最多幾則**（維護者 2026-09-11）。推送要的是快，一包小一點先出去；補窗要的是吞吐，才用上面那個 100 |
-| ~~包數~~ | *（算出來的，10）* | `ceil(limit ÷ 一包則數)`。🚫 **不給旋鈕**：三個數字只有兩個自由度，三個都能調就會有「互相矛盾時誰贏」的問題。✅ 啟動時斷言它 ≤ `wbf_ws_send_queue_len`（`config/check.rs` 的 `check_wbf_device_window`），不成立就是設定錯，fail closed |
+| ~~包數~~ | *（算出來的，10）* | `ceil(limit ÷ 一包則數)`。**禁止給旋鈕**：三個數字只有兩個自由度，三個都能調就會有「互相矛盾時誰贏」的問題。✅ 啟動時斷言它 ≤ `wbf_ws_send_queue_len`（`config/check.rs` 的 `check_wbf_device_window`），不成立就是設定錯，fail closed |
 
 ⚠️ **那個斷言擋的是什麼，講精確一點**（PR #43 審查時補上的，審查者 rumia／salvia 抓到它只寫在文件上、沒落地）：
 `Fetch` 的 `Batch` 是**等得到佇列**才送的（handler `await`，不是 `try_send`），所以**不會掉包** ——
@@ -337,7 +337,7 @@ to-device 一則約 1 KB 又不需要逐則渲染，包大一點反而省來回�
 停頓，而且它的成因純粹是設定值互相矛盾 —— 這種東西應該在啟動時就講出來。
 
 📎 **`limit: 0` 就是「不要」**：回一則空的 `Batch`（`r=0`、`more: false`），跟 `Event/Recent` 一致。⚠️ `more` 在這裡是 `false` 不是 `true`（PR #53 審查，rumia）：沒要東西就沒有被截斷，回 `true` 會叫 client 再來要一次「什麼都不要」；把補窗設成 0（`wbf_device_fetch_default_limit = 0`）也因此不會留下一個讓下一個 live `Push` 帶著的 `gap`。
-🚫 不夾成 1 —— 那會回一則沒人要的，還順手把 client 那個「欄位沒初始化」的 bug 藏起來。
+禁止夾成 1 —— 那會回一則沒人要的，還順手把 client 那個「欄位沒初始化」的 bug 藏起來。
 
 ⭐ **兩條路兩個數，是刻意的**：`Fetch`→`Batch` 是補洞（**大包少包**，100 × 10）、`Push` 是即時（**一包最多 10**，
 而且實務上就一則）。to-device 一則約 1 KB，所以兩邊都遠在 `wbf_data_max_bytes` 之內。
@@ -376,8 +376,8 @@ to-device 一則約 1 KB 又不需要逐則渲染，包大一點反而省來回�
 | `wbf_push_max_events_per_pack` → `wbf_event_push_…` | 讀起來像管「所有推送」 | `0x16` 的推送**就是共用它**，所以這個名字現在是準的 —— 它管的正是「server 主動推的一包幾則」，不分 kind |
 | `wbf_recent_default_batch` ／ `_max_batch` → `…events_per_pack` | `Batch` 在這個協議裡是一個 pack 的名字，`batch = 10` 會被讀成「10 個包」 | 改名要動 config、`Hello` 的回應欄位（線上可見）、文件與 e2e，換來的只是可讀性 —— **維護者定：先不動**。`0x16` 這邊改用 `wbf_device_default_batch`，**跟現有的家族對齊**，一致比各自漂亮更值錢 |
 
-⚠️ 所以 `batch` 這個字在這份協議裡固定是「**一包幾則**」，不是包數。🚫 之後新增旋鈕沿用這個用法，
-不要在同一個 repo 裡出現第二種讀法。
+⚠️ 所以 `batch` 這個字在這份協議裡固定是「**一包幾則**」，不是包數。之後新增旋鈕沿用這個用法，
+禁止在同一個 repo 裡出現第二種讀法。
 
 📎 **一則有多大**（照 [/docs/design/wire/pack-pipeline.md](../wire/pack-pipeline.md) §1 的規矩，把記憶體算出來）：
 to-device 的一則**不是訊息事件**，是一小段 olm 密文 ——
@@ -402,13 +402,13 @@ byte 上限仍然要接（規則只有一份，[/docs/design/wire/wire-format.md
 ## 8. client 端會怎麼用（給讀 server 的人理解脈絡）
 
 ```
-daemon 啟動、Login → Subscribe{device_id}                    ← 先登記（🚫 不帶 cd_seq）
+daemon 啟動、Login → Subscribe{device_id}                    ← 先登記（禁止帶 cd_seq）
                   → Device/Fetch{}                           ← 沒帶 cd_seq：從佇列最舊的給
 每收到一個 Batch／Push（100 則）
                   → 逐則匯進 crypto store（OlmMachine::receive_sync_changes）
                   → ItemsDestroy{ 這一包裡成功的那些 count }   ← 一包一個呼叫，不等整窗
                   → 收到 ItemsDestroyed：在清單裡的，本地是唯一真相
-一窗收完（r = 0）且 more = true → 先銷毀這窗，再 Device/Fetch{}（🚫 不要拿 nt 當 cd_seq）
+一窗收完（r = 0）且 more = true → 先銷毀這窗，再 Device/Fetch{}（禁止拿 nt 當 cd_seq）
 之後靠 Push；任何異常訊號（gap、壞包、匯失敗、收件匣滿）就 Fetch{} 一次 —— 不必分辨是哪一種
 ```
 

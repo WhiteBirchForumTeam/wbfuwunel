@@ -1,4 +1,4 @@
-"""Verify the design docs' paths and citations.
+"""Verify the design docs' paths and citations, and the repo's text for one banned mark.
 
 🚨 **A failure here means a reference is lying**, not that this script is wrong:
   - DEAD LINK    a markdown link points at a file that is not there.
@@ -11,6 +11,23 @@
   - NO SUCH DOC  prose names a /docs/... path that is not in this repo. A path
                  in another repo must say so and name the repo, so that a
                  reader is not sent looking for a local file.
+  - BANNED MARK  the U+1F6AB no-entry sign, anywhere in this repo's own text. A
+                 prohibition is written as the word -- FORBID in English, the
+                 Chinese word in Chinese prose -- followed by the forbidden
+                 action as an affirmative sentence; a statement of fact carries
+                 no marker at all, just a bold negation. The sign cannot say
+                 which of the two a sentence is, so a reader has to read the
+                 whole sentence to find out, and in one real case it sat in
+                 front of an affirmative sentence, which reads as the opposite
+                 of what was meant.
+
+🔴 **A check that never reports is worse than no check**: `NOT IN INDEX` was dead
+from the day it was written until 2026-12-03 (see the comment above it), and it
+read as a passing gate the whole time. So when you add or change a check here,
+prove it reports: write a file that should fail, run this, see the line, delete
+the file. The two newest checks were proven that way --
+`docs/zz-probe.md` holding the banned sign, and a `docs/design/<category>/x.md`
+with no row in the index -- and both printed their code with exit 1.
 
 Run from the repo root: `python tests/docs/verify-design-docs.py`. Exit code 1 lists
 every problem. CLAUDE.md D asks for a script that walks the whole repo after a rename,
@@ -117,11 +134,12 @@ def is_symlink_stub(path):
 
 
 def walk_files(exts):
+    """exts None means every file, whatever its extension."""
     for root, dirs, files in os.walk("."):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for name in files:
             path = os.path.normpath(os.path.join(root, name))
-            if os.path.splitext(name)[1] not in exts:
+            if exts is not None and os.path.splitext(name)[1] not in exts:
                 continue
             if os.path.abspath(path) == os.path.abspath(SELF):
                 continue
@@ -213,6 +231,15 @@ for path in walk_files({".md", ".rs", ".ps1", ".toml"}):
                 )
 
 # 5. every design doc must be reachable from the index
+#
+# 🚨 This check was dead from the day it was written until 2026-12-03. It asked
+# for `len(parts) >= 5` and `parts[1:3] == ["docs", "design"]`, which fits a path
+# that still carries the walk's leading "." -- and `os.path.normpath` strips that,
+# so every single document took the `continue` and the loop body never ran. It
+# surfaced the way a dead check always does: a document really was missing from
+# the index (/docs/design/build/openbsd-build.md, PR #130) and this said ALL
+# CLEAR. The lesson is in the shape, not the arithmetic: a check that can only
+# report when a condition holds needs a test that makes it report.
 index_path = os.path.join("docs", "design", "index.md")
 if not os.path.exists(index_path):
     problems.append("MISSING    docs/design/index.md")
@@ -220,13 +247,40 @@ else:
     index = read(index_path)
     for path in walk_files({".md", ".json"}):
         parts = os.path.normpath(path).split(os.sep)
-        if len(parts) < 5 or parts[1:3] != ["docs", "design"]:
-            continue
+        if parts[:2] != ["docs", "design"] or len(parts) < 4:
+            continue  # not a categorised design doc
         if parts[-1] == "index.md":
             continue
-        root_path = "/" + "/".join(parts[1:])
-        if root_path not in index:
+        root_path = "/" + "/".join(parts)
+        # 🚨 A row, not a mention: `root_path in index` also passed when some
+        # other row's prose happened to name the path, which is not an entry a
+        # reader can find the document by (#133, 審查者 rumia's probe: adding
+        # one sentence naming the path turned the failure green).
+        row = r"^\|\s*\[" + re.escape(root_path) + r"\]"
+        if not re.search(row, index, re.MULTILINE):
             problems.append("NOT IN INDEX  " + root_path)
+
+# 6. the banned marker, anywhere in the repo's own text
+#
+# 📎 Written as an escape so that this file holds no copy of the sign: the first
+# version pasted the character itself and was quiet only because walk_files skips
+# SELF, which made the check's own file the one place it did not hold (#133,
+# 審查者 oliver、salvia、cirno).
+#
+# Every file that decodes as UTF-8, not a list of extensions: prose, code
+# comments, scripts, CI definitions and config are all text a reader takes
+# polarity from, and an extension list is one more thing to forget (the .yml and
+# .nix files were already outside the first version's list). Measured with a warm
+# cache: 0.20s either way, against the 1.6s the checks above already cost.
+BANNED_MARK = "\U0001F6AB"
+for path in walk_files(None):
+    try:
+        text = read(path)
+    except OSError:
+        continue  # unreadable; `read` already returns "" for non-UTF-8 bytes
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        if BANNED_MARK in line:
+            problems.append("BANNED MARK  " + path + ":" + str(line_no))
 
 if problems:
     for item in sorted(set(problems)):

@@ -184,7 +184,7 @@ socket 只能靠自己下一次 `revalidate` 才知道，也就是那個「最�
 
 | 誰 | 做什麼 |
 |---|---|
-| `Connections::end_device_sessions(user, device)` | **只「叫」**：對那個裝置每條連線 `notify_one`，回傳連線清單。🚫 它不碰 streams、不組 pack |
+| `Connections::end_device_sessions(user, device)` | **只「叫」**：對那個裝置每條連線 `notify_one`，回傳連線清單。它**不碰** streams、**不組** pack |
 | `remove_device`（呼叫端）| 拿那份清單 `streams.end_connection(id)` —— ⭐ **停推送必須立刻**，而一條卡在 handler 裡的連線不會馬上看訊號 |
 | 連線自己的取消分支（`ws.rs`）| `end_connection`（冪等）→ `enqueue_close(1008 "session ended")` → `break`。Close 走**發送佇列**，所以排在已經排好的回覆後面 |
 
@@ -224,7 +224,7 @@ teardown:              刪 token → notify → remove_connection
 正是這份文件要消滅的那件事。📎 不是回退（基線是「直到下一個 frame 全都照推」），而且資料是同一使用者
 自己房間的內容，但它讓「要立刻停的是推送」這句話有例外。
 
-**🚫 不能修在 handler 裡加一個檢查**：檢查與註冊之間還有空隙，註冊照樣鑽得過去 —— ⭐ **那只是把窗口縮小，
+**禁止修在 handler 裡加一個檢查**：檢查與註冊之間還有空隙，註冊照樣鑽得過去 —— ⭐ **那只是把窗口縮小，
 不是關掉它。**
 
 **修在唯一能定序的那一層**：`ended: HashSet<ConnectionId>` 放進 `Registry`**裡面**，跟 `topics`
@@ -246,7 +246,7 @@ teardown:              刪 token → notify → remove_connection
 被拒時呼叫端**欠 client 一個拒絕**，而且**不能送 catch-up**，那跟「訂到了但是零個房間」是相反的事。
 
 📎 **為什麼不是把 handler 也放進 `select!` 一起取消**：那會在任意 `await` 點丟掉一個正在跑的 handler，
-而 handler 中途被丟掉的安全性是另一件事（寫了一半的狀態）—— 🚫 這支不買那個風險。
+而 handler 中途被丟掉的安全性是另一件事（寫了一半的狀態）—— 這支**不買**那個風險。
 
 ## 5. 🚨 惡意 client 那一半：取消訊號（✅ 維護者 2026-10-02 定要做）
 
@@ -259,18 +259,18 @@ teardown:              刪 token → notify → remove_connection
 
 理由是 §1.1：這條防線存在的理由就是「裝置在別人手上」，而那個人不會合作。
 ⚠️ 而 B 要小心一件事：取消訊號**不能讓 task 跳過收攤**（`ConnectionSlot` 要還、`JoinSet` 的帳要收）——
-它應該讓迴圈 `break`，走跟 `shutdown` 完全一樣的出口，🚫 不是 `abort()`。
+它應該讓迴圈 `break`，走跟 `shutdown` 完全一樣的出口，**不是** `abort()`。
 📎 `abort()` 會繞過收攤，而 PR #101 剛好證明過這個模組的收攤路是安全性論證的一部分
 （`State` 是 `*const Services`）。
 
 ## 6. 不做什麼
 
-- 🚫 **不改 `revalidate` 的位置或頻率** —— 那是前半（PR #103），而且兩半互補（§2）。
-- 🚫 **不給 server 端「清掉已經卡住的佇列」的逃生口** —— 那是 #88 明確決定過不給的事，與這支無關。
-- 🚫 **不碰 HTTP**：HTTP 的每個 pack 都重新認證，沒有「留著的連線」這個概念。
-- 🚫 **不處理聯邦**：對端的連線不是我們的。
-- 🚫 **鎖帳號不另走一條**（§4.3，維護者 2026-10-02 定）。
-- 🚫 **`Refresh` 換 token 不斷線**（下表 7.1）。
+- **不改** `revalidate` 的位置或頻率 —— 那是前半（PR #103），而且兩半互補（§2）。
+- **不給** server 端「清掉已經卡住的佇列」的逃生口 —— 那是 #88 明確決定過不給的事，與這支無關。
+- **不碰 HTTP**：HTTP 的每個 pack 都重新認證，沒有「留著的連線」這個概念。
+- **不處理聯邦**：對端的連線不是我們的。
+- 鎖帳號**不另走一條**（§4.3，維護者 2026-10-02 定）。
+- `Refresh` 換 token 時**不斷線**（下表 7.1）。
 
 ## 7. ✅ 維護者 2026-10-02 的決定
 

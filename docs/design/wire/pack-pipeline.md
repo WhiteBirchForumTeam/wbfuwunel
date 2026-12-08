@@ -87,7 +87,7 @@ client 那邊「開幾條、哪條走什麼、pending → sending → sent」是
 |---|---|
 | 任何 WS 升級（**匿名或帶 Bearer 都算**） | 在**認證之前**向 `connections` 要一個位址名額。沒有 → **不升級**，HTTP 回 `429`，body 是 `Error(TooManyConnectionsFromAddress)`。 |
 | 連線結束（任何原因） | 名額放掉。 |
-| HTTP pack（`POST /_wbf/v1/pack`） | 🚫 不算。它不是長連線，一問一答就結束（跟 §2.1 同一個理由）。 |
+| HTTP pack（`POST /_wbf/v1/pack`） | **不算**。它不是長連線，一問一答就結束（跟 §2.1 同一個理由）。 |
 
 ⭐ **兩道閘門的順序是「先位址、後 token」**：位址名額只看一張記憶體表，token 要讀資料庫。**擋得掉的連線不該先讓它花一次 DB 讀** —— 這跟 `ws_route` 開頭那句「正在關機的 server 不欠任何人一次資料庫讀」是同一個理由。
 ⭐ **兩道都要過**：位址名額過了仍可能被 §2.1 擋下，兩者各擋各的，不互相取代。
@@ -113,7 +113,7 @@ client 那邊「開幾條、哪條走什麼、pending → sending → sent」是
 🚨 **為什麼 `localhost_ip` 非回來不可**（cirno 在 PR #85 二審點出的）：unix socket **根本沒有 peer 位址**，`router/serve/unix.rs` 給每個請求合成一個 `127.0.0.1`。少了這條規則，那種部署的**每一個請求位址都一樣** —— 登入／refresh 的限速桶、OIDC 的兩個限速桶、這道連線上限，全部塌成**一個全站共用的桶**。而限速跑在**憑證檢查之前**，共用的桶任何人都抽得乾：預設 `login_rc_per_second = 1`，一個未登入的人每秒一發就能讓全站 login／refresh 長期 429。
 📎 所以合成 `127.0.0.1` 不是隨便挑的 —— 它就是為了落進 `localhost_ip`。同機代理是同一個形狀。
 
-🚨 **剩下的那個坑**：代理在**另一台**、又**沒設** `reverse_proxy_ip_header`，那麼每一條連線還是算成代理那一個位址 —— 40 不是「每個使用者 40」，而是**整台 server 只能有 40 條**。這個 server 從設定看不出來，所以**啟動時留一行 warning**（`warn_address_keyed_limits_share_one_bucket`，列出所有開著的位址型限制）—— 🚫 不擋啟動，直面 client 的部署是合法的（P 條）。
+🚨 **剩下的那個坑**：代理在**另一台**、又**沒設** `reverse_proxy_ip_header`，那麼每一條連線還是算成代理那一個位址 —— 40 不是「每個使用者 40」，而是**整台 server 只能有 40 條**。這個 server 從設定看不出來，所以**啟動時留一行 warning**（`warn_address_keyed_limits_share_one_bucket`，列出所有開著的位址型限制）—— **不擋啟動**，直面 client 的部署是合法的（P 條）。
 
 #### 維護者 2026-09-24 定的四條
 
@@ -216,7 +216,7 @@ handler 送第二個 pack 就是 bug，由 `Reply` 型別在 HTTP 模式下拒�
 （cirno 在 PR #103 複審補的）：一個**有效** session 猛送 ping 的讀取量跟它猛送 pack 一樣，
 而一個**無效**的 session **在第一個 ping 就被關掉**、製造不出第二次 —— 🚨 **但常態不是飽和**：
 一條**閒置**連線的 keep-alive 原本**一次都不讀**，現在每次都要 `find_from_token` ＋ `locked_check`
-（`wbf/mod.rs` 的 `check_token`，🚫 沒有快取，見 [/docs/design/wire/wire-format.md](wire-format.md) §6.1
+（`wbf/mod.rs` 的 `check_token`，**沒有快取**，見 [/docs/design/wire/wire-format.md](wire-format.md) §6.1
 「不做每 N 秒才驗的快取」）。那是**資源**不是正確性，而維護者定的 60 秒契約讓它有界（每條連線每 60 秒至少一次）。
 ⚠️ 匿名（還沒登入）的連線沒有 session 可問，它靠的是 `wbf_ws_unauthenticated_timeout`。
 
@@ -357,7 +357,7 @@ server 在 `(cg_seq, before)` 之間從最新往舊，**只收這一窗**：收�
 |---|---|
 | header | `IS_RESPONSE = 1`；`id` 抄請求；`seq` 從 0 起嚴格 +1；沒有 `IS_LAST` |
 | meta | `{ "tc": 320, "bc": 10, "fs": 20000, "ls": 19991, "r": 310, "more": true }` |
-| data | `bc` 則事件，每則 **u32 大端長度 ＋ 事件 JSON bytes**，**順序跟著請求的方向**：`Recent` 與 `Event/Seek` 的 `older` 是新到舊（`fs ≥ ls`）、`Seek` 的 `newer` 是舊到新（`fs ≤ ls`）。🚫 **`fs ≥ ls` 不是不變量** —— 照它寫驗證的 client 會拒絕合法的 `newer` 回應（見 [/docs/design/events/seek-window.md](../events/seek-window.md) §4）|
+| data | `bc` 則事件，每則 **u32 大端長度 ＋ 事件 JSON bytes**，**順序跟著請求的方向**：`Recent` 與 `Event/Seek` 的 `older` 是新到舊（`fs ≥ ls`）、`Seek` 的 `newer` 是舊到新（`fs ≤ ls`）。**`fs ≥ ls` 不是不變量** —— 照它寫驗證的 client 會拒絕合法的 `newer` 回應（見 [/docs/design/events/seek-window.md](../events/seek-window.md) §4）|
 
 | meta 欄 | 意思 |
 |---|---|
@@ -455,7 +455,7 @@ e2e 腳本要看 `Recent` 的結果就開 WS 收 Batch（e2e9 現在用 HTTP 打
 | 3 | §2.8 | sweeper 多掃「宣告在、進度不在、超過 TTL」的舊上傳 | 無。維護者已答（§0-13）：從未上線，這條是純防禦，做最小的那版、排最後 |
 
 ✅ **結果（PR #48，2026-09-13 合併）**：1、2 照做；📎 2 的實作跟這張表不同 —— 不是「本地夾 8 MiB」一條規則，而是 provider 回 `Option`（S3 給自己的 part 大小、至少 5 MiB；本地沒有意見、由上傳那側用 8 MiB），另加啟動檢查 `check_s3_part_size`。
-🚫 3 **不做**：維護者 2026-09-13 確認這個 fork 從未上線，§0-13 那個「純防禦」要防的資料狀態不存在（/docs/design/history/review-followups-2026-09-06.md §2.8）。
+3 **不做**：維護者 2026-09-13 確認這個 fork 從未上線，§0-13 那個「純防禦」要防的資料狀態不存在（/docs/design/history/review-followups-2026-09-06.md §2.8）。
 
 ## 9. 版本與相容
 

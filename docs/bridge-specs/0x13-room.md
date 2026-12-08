@@ -27,7 +27,7 @@
 | 請求 data | `{}`，可帶 `reason` |
 | 回覆 data | `{"room_id":"!AbCdEf:localhost"}` |
 
-📎 `#` 在 meta 裡照原樣寫，橋會 percent-encode 成 `%23`；client 🚫 不要自己先編碼（會變成 `%2523`）。
+📎 `#` 在 meta 裡照原樣寫，橋會 percent-encode 成 `%23`；client 禁止自己先編碼（會變成 `%2523`）。
 **會怎麼被拒**：沒被邀請的私人房 → `Forbidden`（403）；被封鎖 → `Forbidden`（403）；帳號被暫停 → `Forbidden`（403，`M_USER_SUSPENDED`）；別名不存在 → `NotFound`（404）。
 
 ## `0x22` Leave —— 離開房間
@@ -104,7 +104,7 @@ data  {"errcode":"M_FORBIDDEN","error":"Auth check failed: sender does not have 
 | 回覆 data | `{"chunk":[{"type":"m.room.member","state_key":"@alice:localhost","content":{"membership":"join","displayname":"Alice"},"unsigned":{"org.wbftw.device_version":"3-810b7c3be4",…},…},…],"org.wbftw.room_version":81234}` |
 
 - **兩個 Matrix 沒有的欄位**（[/docs/design/keys/room-device-version.md](../design/keys/room-device-version.md) §5）：已加入的成員（`membership` 是 `join`）的 `unsigned["org.wbftw.device_version"]` 是他的裝置版本號；最外層的 `org.wbftw.room_version` 是房間版本號，跟清單是同一次讀到的房間狀態算的。不認得的 client 照 Matrix 的規則略過它們；HTTP 的回應一樣帶。
-- 🚫 **沒有 `at`**：上游忽略它（`// TODO`），帶了也拿不到「某個時間點的名單」，所以橋的表不收；帶了是橋自己的 `InvalidRequest`，不會默默忽略。
+- **沒有 `at`**：上游忽略它（`// TODO`），帶了也拿不到「某個時間點的名單」，所以橋的表不收；帶了是橋自己的 `InvalidRequest`，不會默默忽略。
 
 **會怎麼被拒**：不在房裡、也看不到歷史 → `Forbidden`（403）；帶 `at` → `InvalidRequest`（1201，橋自己擋的，不會呼叫端點）。
 

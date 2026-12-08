@@ -104,7 +104,7 @@ pack（kind＝領域、subtype＝操作；meta＝變數；data＝body 的 bytes�
 ⚠️ **測試界限**：正式路由裡沒有任何會 panic 的 handler（那是好事），所以**端到端測不到** ——
 驗的是 layer 本身與回應的形狀，「`build_bridge_router` 真的套上了它」只能讀碼；
 `requests_panic` 那一行 metric 也沒有測試跑到（要一個完整的 `Services`，＝一整個資料庫）。
-✅ **PR #109。** 🚫 **WS handler 自己的** panic（不經過任何 HTTP router）**不在那一支** ——
+✅ **PR #109。** **WS handler 自己的** panic（不經過任何 HTTP router）**不在那一支** ——
 要包的是 task 不是一層 middleware，而且要先決定 panic 之後連線是關掉還是回一則 `Error` 繼續
 （維護者 2026-10-06：「那個另外處理，先小的完成再說吧」）。
 📎 服務用的 router 那邊的層序有個反直覺的地方（最後加的是**最內層**，所以外層自己的 panic 仍無去處），
@@ -137,14 +137,14 @@ data = {"topic":"大家好"} 的 bytes
 2. **本來就是這樣做的。** `Event/Send` 的 meta 是 `{room_id, type, txn_id, attachments}`、data 是事件內容的 JSON；`Upload/Chunk` 的 data 是塊的 bytes。這個對應不是新規則，是把既有的做法變成通則。
 3. **撞名問題直接消失。** 提案原本要在 meta 裡分 `path`／`query`／`body` 三段，就是因為有些端點的 body 是**使用者的任意 JSON**（account data 的內容鍵叫什麼都可以，包括 `roomId`），攤平會跟變數撞名。body 不進 meta，就沒有命名空間要共用，也不需要「撞名時誰贏」那條會被寫錯的規則。
 4. **回應對稱**：狀態碼與 header 進 `Ack` 的 meta、body 的 bytes 進 `Ack` 的 data。以後要搬**回二進位**的端點（舊的媒體下載、縮圖）不用再發明一套。
-   ⚠️ 出去的 header 也照同一條規矩**由表決定**（例如只轉 `Content-Type`），🚫 不要把 response 的 header 整包倒給 client —— 那會把 server 自己的東西（中介層加的、將來某天加的）一起送出去。
+   ⚠️ 出去的 header 也照同一條規矩**由表決定**（例如只轉 `Content-Type`），禁止把 response 的 header 整包倒給 client —— 那會把 server 自己的東西（中介層加的、將來某天加的）一起送出去。
 
 #### 五條規則（維護者 2026-09-14 同意）
 
 1. 🚨 **header 模板由 server 的表決定，client 不能自己塞 header。** meta 的變數只能填**表上宣告過的空格**。否則 client 塞一個 `X-Forwarded-For` 就能假裝自己是別的來源位址（繞過限速），或塞這個 fork 自己的 `X-Wbf-Attachments`。**`Authorization` 與來源位址一律由 server 填，client 給的永遠蓋不掉。**
-2. **query 是 URL 的一部分**，一起寫在模板裡（`?limit={limit}&dir={dir}`）。⚠️ **變數沒給就整個省掉那個 query 參數**，🚫 不要填空字串 —— `""` 跟「沒有」是兩件事（全域原則 A6）。
+2. **query 是 URL 的一部分**，一起寫在模板裡（`?limit={limit}&dir={dir}`）。⚠️ **變數沒給就整個省掉那個 query 參數**，禁止填空字串 —— `""` 跟「沒有」是兩件事（全域原則 A6）。
 3. **path 的變數要 percent-encode**：房間是 `!abc:localhost`、使用者是 `@alice:localhost`、別名有 `#`，不編碼就把路徑切壞了。**變數缺了、不是字串、或值撐不住「一個變數一段」→ 拒絕**（下面那三條），不要用空值硬拼。
-4. **meta 出現表上沒有的變數 → 拒絕**，🚫 不要默默忽略。忽略的話，client 打錯欄位名會表現成「server 安靜地用了預設值」，那種 bug 最難找。
+4. **meta 出現表上沒有的變數 → 拒絕**，禁止默默忽略。忽略的話，client 打錯欄位名會表現成「server 安靜地用了預設值」，那種 bug 最難找。
 5. **`Content-Type` 預設寫死在表裡**（Matrix 這些端點就是 JSON）。像上面例子那樣讓它當變數，**只在表明確宣告的端點開放** —— 之後搬媒體上傳會需要，一般端點不需要。
 
 #### 一個 subtype 對一個端點（維護者 2026-09-14 定）
@@ -437,7 +437,7 @@ client                                          server
 
 補三個字串：**`"stream"`、`"device"`、`"bridge"`**（✅ 維護者 2026-09-20 決定：一個能力一個字串）。
 
-- 🚫 **不是一批一個字串**（`bridge-batch-3` 之類）：能力表是給 client 問「有沒有這條路」，不是給它問「你做到第幾批」。某一支在不在橋上，client 送出去就知道 —— 不在表裡是 `UnknownKind`／`Unsupported`，那一條本來就要處理。
+- **不是一批一個字串**（`bridge-batch-3` 之類）：能力表是給 client 問「有沒有這條路」，不是給它問「你做到第幾批」。某一支在不在橋上，client 送出去就知道 —— 不在表裡是 `UnknownKind`／`Unsupported`，那一條本來就要處理。
 - 這是**線上契約的增補**（只加字串，舊 client 不受影響），但名字要跟 client repo 對一次再寫死。
 
 #### 3-D. e2e（沿用批 1 的規矩）
@@ -504,7 +504,7 @@ client                                          server
 ⚠️ **`0x19 Media` 這個 kind 是「相容路徑」，不是 fork 的媒體通道**：分塊上傳／下載是原生的 `0x03 Upload`／`0x04 Download`，這兩支只是「這台 server 的媒體上限是多少」與「給我這個連結的預覽」。
 📎 這兩支走的是**認證媒體**的路徑（`/_matrix/client/v1/media/…`，MSC3916 已進規格 1.11），不是已經棄用的 `/_matrix/media/v3/…` —— tuwunel 的 handler 用的就是前者。
 
-#### 4-D. 🚫 帳號資料的「刪」搬不了，要維護者決定
+#### 4-D. 帳號資料的「刪」搬不了，要維護者決定
 
 `0x11 Account` 有 `GetAccountData`／`SetAccountData` 與房間版兩支，但**刪**的那兩支（`DELETE …/account_data/{event_type}`、房間版）在這版 ruma 裡**只有 unstable 路徑**（`org.matrix.msc3391`，MSC 還沒進規格）。`pick_path` 只收 v3 與較新的穩定版本，所以 `shape_of` 對它們回 `None` —— **現在的橋搬不了**。
 

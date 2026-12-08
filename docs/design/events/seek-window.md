@@ -54,7 +54,7 @@ issue #64 的前半。形狀由維護者 2026-11-18 定：**一個新的 subtype
 token 其實就是 `PduCount` 的十進位字串，`PduCount::from_str` 直接 `parse`，不是不透明 token）。
 維護者 2026-11-18 選了新 subtype，理由是**它要比內建的那條豐富一點**，而且跟 client 在這條線上
 已經在用的東西同形：一個窗、`Batch` 串流、`g_seq = ls` 續接、可見性走 `Recent` 的同一個函式。
-🚫 橋上那條是 Matrix 的 JSON（`chunk` ＋ `start`／`end`），client 要另一套讀法。
+橋上那條是 Matrix 的 JSON（`chunk` ＋ `start`／`end`），client 要另一套讀法。
 
 ## 3. wire
 
@@ -72,7 +72,7 @@ kind `0x14 Event`，subtype **`0x08 Seek`**（`0x01`–`0x07` 已用：`Recent`�
 
 | 欄位 | 必填 | 意思 |
 |---|---|---|
-| `room_id` | 🔴 **必填，剛好一個房** | 🚫 不是 `Recent` 的 `rooms` 陣列：Seek 回答的是**房內的位置**問題（跳訊息、往上下滾），跨房的窗是 `Recent` 的工作。⭐ 連帶好處：不必 k 路合併，順序就是那個房自己的順序。**不在那個房 → `Forbidden`**（跟 `Recent` 點名不在的房一致）|
+| `room_id` | 🔴 **必填，剛好一個房** | **不是** `Recent` 的 `rooms` 陣列：Seek 回答的是**房內的位置**問題（跳訊息、往上下滾），跨房的窗是 `Recent` 的工作。⭐ 連帶好處：不必 k 路合併，順序就是那個房自己的順序。**不在那個房 → `Forbidden`**（跟 `Recent` 點名不在的房一致）|
 | **錨點** | 🔴 **`event_id` 與 `g_seq` 剛好給一個** | 兩個都給、或都不給 → `InvalidRequest`。⚠️ 都給的時候**不要挑一個優先**：那會讓「答案取決於 server 先看哪個欄位」 |
 | `direction` | 🔴 **必填** | `"newer"`（錨點＋比它新的）或 `"older"`（錨點＋比它舊的），🔴 **兩個方向都含錨點那則**（§4.1）。⚠️ **故意沒有預設值**：有預設就等於「答案取決於你沒填什麼」，那正是這個 subtype 要避開的事。其他字串 → `InvalidRequest` |
 | `limit` | 選填 | 這一窗最多幾則。**預設 20**（`wbf_seek_default_limit`，維護者 2026-11-18：320 是「批量抓全域聊天室」的數字，那是 `Recent` 的事），上限沿用 `wbf_recent_max_limit`（500）。⚠️ bytes 上限 `wbf_window_max_bytes` **先於** `limit` 生效 |
@@ -128,7 +128,7 @@ kind `0x14 Event`，subtype **`0x08 Seek`**（`0x01`–`0x07` 已用：`Recent`�
 
 📌 **理由在呼叫端**：這支的用途是「跳到某一則」—— 跳過去而**畫面上沒有那一則**，client 還得
 另外發一次（`0x25 Context` 或 `GetEvent`）把它補回來，而那正是這支要省掉的那個來回。
-⭐ 而且兩個方向同一條規則：`older` 的第一則與 `newer` 的第一則**都是錨點**，🚫 不是「往新含、
+⭐ 而且兩個方向同一條規則：`older` 的第一則與 `newer` 的第一則**都是錨點**，**不是**「往新含、
 往舊不含」那種要查表才記得的不對稱。
 
 ⚠️ **代價寫明：續接時有一則重疊。** 下一窗帶 `g_seq = ls`，而窗含錨點 ⇒ 上一窗的最後一則
@@ -139,12 +139,12 @@ kind `0x14 Event`，subtype **`0x08 Seek`**（`0x01`–`0x07` 已用：`Recent`�
 - ⭐ 重疊那則同時是一個**續接檢查**：它回來的 `event_id` 跟 client 手上的 `ls` 對不上，
   就表示中間斷了。
 
-🚫 **不另加一個「要不要含錨點」的開關** —— 多一個欄位就多一組組合要測，而「含」這一種
+**禁止另加一個「要不要含錨點」的開關** —— 多一個欄位就多一組組合要測，而「含」這一種
 在兩個用途（跳過去、再往下滾）上都成立。
 
 📎 **所以 `bc = 0` 的空窗在這支幾乎不會出現**，但不是不可能：錨點本身可以被過濾掉
 （例如它來自被 ignore 的使用者 —— 可見性不通的錨點在 §3.1 就是 `NotFound` 了，走不到這裡）。
-⇒ 實作**照樣要處理空窗**，🚫 不要靠「至少有錨點那則」這個巧合。
+⇒ 實作**照樣要處理空窗**，禁止靠「至少有錨點那則」這個巧合。
 
 ## 5. 可見性與過濾
 
@@ -173,7 +173,7 @@ UI 真的要兩邊，就發兩次（`older` 一次、`newer` 一次），而錨�
 ## 7. 實作落點（給下一個讀的人）
 
 - `src/core/wbf/`：`Seek` 的 meta 解析 —— `room_id` 必填、錨點**剛好一個**、`direction`
-  必填且只收兩個字串（§3 的三條拒絕都在這裡，🚫 不要散到 handler 裡）。
+  必填且只收兩個字串（§3 的三條拒絕都在這裡，禁止散到 handler 裡）。
 - `src/api/client/wbf/mod.rs`：`event::SEEK = 0x08`、准入表一列（`logged_in_websocket_only`
   ＋ `IdType::ClientConversation`，跟 `RECENT` 同一條）、dispatch 一條。
 - `src/api/client/wbf/recent.rs`：
@@ -220,7 +220,7 @@ UI 真的要兩邊，就發兩次（`older` 一次、`newer` 一次），而錨�
 | 掃描、過濾、切 Batch | `src/api/client/wbf/recent.rs` ——⭐ **同一個 `collect_window`**，多一個 `WindowSpec { fill, from, stop_at, limit }`；`Recent` 永遠是 `Fill::Older`|
 | 常數、准入、dispatch | `src/api/client/wbf/mod.rs`（`event::SEEK = 0x08`，與 `RECENT` 同一列准入）|
 | 設定 | `wbf_seek_default_limit`（預設 20）|
-| 協商 | `Hello` 的 `features` 多一個 `"seek"`，meta 多一個 `seek_default_limit` —— 📎 client 讀它，🚫 不要把 20 寫死 |
+| 協商 | `Hello` 的 `features` 多一個 `"seek"`，meta 多一個 `seek_default_limit` —— 📎 client 讀它，禁止把 20 寫死 |
 
 🚨 **實作時推翻了我在 §7 寫的一件事**（原文留著對照）：`pdus`／`pdus_rev` 的游標是**不含**的。
 所以「窗含錨點」是**自己做**的 —— `scan_start_including(anchor, fill)` 把游標往反方向退一格，
@@ -246,7 +246,7 @@ UI 真的要兩邊，就發兩次（`older` 一次、`newer` 一次），而錨�
   ⚠️ 這些**只能**在 e2e 驗：`Seek` 只走 WebSocket，而 `collect_window` 是 crate 內部的。
 
 ⚠️ **四種翻不到裡，`outlier` 那一種沒有測試。** §8 的驗收寫「四種各一條」，實際只有三條
-（不存在／別房／看不到）。🚫 不補一條假的：outlier 在 e2e 上不好造（要一個存著但從沒進時間線的
+（不存在／別房／看不到）。禁止補一條假的：outlier 在 e2e 上不好造（要一個存著但從沒進時間線的
 事件），而**它在結構上就查不到** —— `timeline::get_pdu_id` 只讀 `eventid_pduid`，outlier 在
 `eventid_outlierpdu`，兩張表沒有交集。⭐ 寫在這裡是為了讓讀 §8 的人不會以為它被驗過
 （審查者 oliver 2026-11-20）。

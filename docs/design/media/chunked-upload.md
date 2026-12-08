@@ -88,7 +88,7 @@ WebSocket 上是一框一 pack；HTTP 上是 `POST /_wbf/v1/pack` 一次一 pack
 鍵是 `upload_id` 而不是 mxc 字串，因為 pack 的標頭帶的就是它，server 一個點讀就找到，不用解 meta。
 ⚠️ **標頭的 `id` 是 `0x03 ‖ upload_id`**（型別 byte ＋ 7 byte 的值，[/docs/design/wire/wire-format.md](../wire/wire-format.md) §2.2，PR #47）；**列的鍵是拔掉型別之後那個值**。所以「上傳 id」這個詞在這份文件裡一律指那個值，線上那 8 個 byte 比它多一個型別 byte。
 **`upload_id` 與 mxc 是同一個唯一值的兩種寫法**：server 在 `Create` 時隨機發 **56 bit**，mxc 的 media id 就是它的 **14 位** hex（`mxc://server/22334455667788`）。沒有對照表；上傳、下載、房間事件用的都是這一個地址。
-🚫 **不要驗 media id 的長度**：型別 byte 之前鑄的媒體是 16 個字元，它們照樣有效（字串，不會跟 14 個字元的新 id 相撞）。
+**禁止驗 media id 的長度**：型別 byte 之前鑄的媒體是 16 個字元，它們照樣有效（字串，不會跟 14 個字元的新 id 相撞）。
 它是**隨機值，不是計數器**：不累加、不常駐、不落地，server 跑多久都沒有用完或溢位的問題。唯一的風險是撞號（一百萬個媒體下 56 bit 每次約 1.4×10⁻¹¹），而撞到會蓋掉別人的媒體，所以 `Create` 發號前多兩次點讀：進行中的上傳、既有媒體、壓碑，任一個有就重抽（fail closed，成本可忽略）。
 
 TTL 設 `media_upload_ttl × 2` 當兜底，真正的清理是 §6 的 sweeper。**sealed 之後這列刪掉**。

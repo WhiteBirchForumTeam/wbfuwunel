@@ -21,7 +21,7 @@
 - 保留上游的 `LICENSE`、著作權標示與作者名單 —— **一個字都不刪**。
 - **聲明本專案已對上游做過修改**（README 最上面那段就是）。改了什麼，用
   `git log --oneline upstream/main..main` 列得出來。
-- 🚫 **不冒充上游、不代表上游。** README 明講了問題要回報到這裡，不要去麻煩上游的維護者。
+- **禁止冒充上游、禁止代表上游。** README 明講了問題要回報到這裡，不要去麻煩上游的維護者。
 
 ⚠️ 這一段在 2026-09-01 之前寫的是「這個 fork 不對外發佈」—— 那句話當時就已經不成立
 （GitHub 上那份是 public），已改正。**文件講反話比沒有文件更糟。**
@@ -74,7 +74,7 @@ git fetch upstream
 git merge upstream/main        # 在 main 上
 ```
 
-🚫 **不要 rebase、不要 `--amend`、不要 force push**，PR 也不要選 squash 或 rebase merge。
+**禁止 rebase、禁止 `--amend`、禁止 force push**，PR 也禁止選 squash 或 rebase merge。
 歷史是紀錄不是草稿 —— 一份難看但真實的歷史，永遠贏過一份漂亮但被改過的。要修就再 commit
 一次，`fix: 上一個 commit 漏了 X` 本身就是有用的紀錄。
 

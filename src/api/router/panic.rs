@@ -42,7 +42,7 @@ pub fn catch_panic(err: Box<dyn Any + Send + 'static>, services: Arc<Services>) 
 ///     err: the unwind payload, example: `&"boom"` from `panic!("boom")`
 /// Return:
 ///     String  the panic's own message when it was a `String` or a `&str`,
-///     else a fixed sentence — 🚫 never empty, because it is the only thing
+///     else a fixed sentence — **never** empty, because it is the only thing
 ///     that says which panic this was.
 pub(super) fn get_panic_details(err: &(dyn Any + Send)) -> String {
 	if let Some(message) = err.downcast_ref::<String>() {

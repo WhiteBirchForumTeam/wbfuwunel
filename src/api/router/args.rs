@@ -56,7 +56,7 @@ pub(crate) struct Args<T> {
 	///
 	/// `None` for everything but the traditional upload endpoints.
 	///
-	/// ⚠️ 🚫 Nothing reads this and nothing releases it: it is here so that
+	/// ⚠️ **Nothing** reads this and nothing releases it: it is here so that
 	/// the memory stays booked for exactly as long as the handler holds the
 	/// body, and is given back however the handler ends
 	/// (`/docs/design/media/legacy-upload-concurrency.md` §2).

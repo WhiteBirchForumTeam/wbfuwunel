@@ -751,7 +751,7 @@ async fn handle_edu_direct_to_device_event(
 	// federation transaction carrying many EDUs, and failing it would make the
 	// remote resend the whole thing for ever. Dropping this one message costs the
 	// target one key; letting it through jams that device's queue for good
-	// (/docs/design/keys/to-device.md §3.1.2). 🚫 The sender cannot be told ——
+	// (/docs/design/keys/to-device.md §3.1.2). The sender **cannot** be told ——
 	// federation has nowhere to put a per-EDU refusal —— so it is logged loudly.
 	if let Err(error) = services
 		.users

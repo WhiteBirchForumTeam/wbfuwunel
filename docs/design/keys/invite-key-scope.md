@@ -37,12 +37,12 @@ matches!(membership, Join | Leave | Ban)
 
 | `history_visibility` | 被邀請者算進版本號／裝置清單 | 為什麼 |
 |---|---|---|
-| `joined` | 🚫 不算 | 加入前的訊息他本來就看不到 ⇒ 金鑰不該給 |
+| `joined` | **不算** | 加入前的訊息他本來就看不到 ⇒ 金鑰不該給 |
 | `invited` | ✅ 算 | 從被邀請那刻起有權看 |
 | `shared` | ✅ 算 | 成員看得到全部歷史，而他即將是成員 |
 | `world_readable` | ✅ 算 | 比 `shared` 更寬。⚠️ **而它在 E2EE 房間裡實際上退化成 `shared`**（維護者 2026-10-07 指出：「都加密了，全部可讀有差嗎？所以還是得發金鑰」）—— ⭐ 金鑰要有**收件人**，而「任何人」不是一份收件清單，所以 server 能做到的最寬就是 join ∪ invite。📎 matrix-sdk 的 `share_room_key` 也是這樣（非 `Joined` 一律用 `ACTIVE` ＝ join ∪ invite）。<br>📌 **這是推論不是規格條文**：規格沒說 `world_readable` 與 E2EE 不相容，但它的字面承諾（任何人可讀）在加密房間裡沒有實作得出來的意思 |
 
-🚫 **`knock` 一律不算** —— 敲門的人還沒有任何人同意他進來，`history_visibility` 給的權限是給
+**`knock` 一律不算** —— 敲門的人還沒有任何人同意他進來，`history_visibility` 給的權限是給
 **被邀請／已加入**的人，不是給敲門的（Matrix 的 `invited` 字面也只講 invite）。
 
 ## 3. 四個接點，而其中兩個會**靜默**失效
@@ -54,13 +54,13 @@ matches!(membership, Join | Leave | Ban)
 | **① 雜湊算誰** | `device_versions/mod.rs` 的 `is_membership_counted` ＋ `compute_room_device_version` | 判準從「純看 membership」變成「看 membership ＋ 房間的 `history_visibility`」；被算進去的 `invite` 也要附裝置版本號（現在只有 `Join` 附）|
 | **② `/members` 的裝置版本號** | `src/api/client/membership/members.rs` | `if content.membership == Join` 那個條件換成同一個判準 ⇒ ⭐ client 才送得出金鑰給他 |
 | 🚨 **③ 被邀請者自己換裝置時，版本號要變** | `device_versions/mod.rs` 的 `announce_device_change` 走的是 **`rooms_joined(user_id)`** | 它**不含只被邀請的房** ⇒ 被邀請者加一台裝置，那間房的版本號不會被廣播。要改成 joined ∪（被邀請且可見的房）。<br>📎 **改起來不難（約 20 行）**：`state_cache::rooms_invited` 已經存在，跟 `rooms_joined` 逐字同形（同樣的 stream、同樣的前綴掃描）。<br>⭐ **而且同一份清單上面那段是 `room_versions` 的快取失效** ⇒ 擴充那份清單**一次同時修好失效與廣播**，不是兩個地方各改一次 |
-| ✅ **④ `history_visibility` 自己變的時候** | 沒有任何接點 | 🚫 **不加** —— 維護者 2026-10-07 定，而§4 證明「以當下計算」本來就是 Matrix 的語意 |
+| ✅ **④ `history_visibility` 自己變的時候** | 沒有任何接點 | **不加** —— 維護者 2026-10-07 定，而§4 證明「以當下計算」本來就是 Matrix 的語意 |
 
 **①②③ 都要讀房間的 `history_visibility`**，而 ⭐ **`members.rs` 已經在一次 `state_full` 裡拿整份房間狀態**
 （`:67` 那個註解寫著「One read of the room state for both the list and the room version」）
 ⇒ 📌 可見性從**同一個快照**挑出來，那個「清單與版本號不會來自不同時刻」的保證免費延續。
 
-🚫 **不要在 `is_membership_counted` 裡自己去查房間狀態** —— 它現在是純函數、有單元測試，
+**禁止在 `is_membership_counted` 裡自己去查房間狀態** —— 它現在是純函數、有單元測試，
 而且 `compute_room_device_version` 的契約就是「呼叫者給我一份狀態，我算一個數」。
 可見性**當參數傳進去**，不是讓它自己去問（A4：接縫上只傳資料）。
 
@@ -87,7 +87,7 @@ HistoryVisibility::Invited => self.user_was_invited(shortstatehash, user_id)  //
 | | |
 |---|---|
 | 改成 `shared` **之後**送的訊息 | 被邀請者確實看得到，而那時算出的版本號確實含他（版本號是用**當前**狀態算的）|
-| 改之前在 `joined` 下送的 | 他本來就看不到，金鑰也本來就沒給他 ⇒ 🚫 **不需要補發**（Matrix 本來也不往前補）|
+| 改之前在 `joined` 下送的 | 他本來就看不到，金鑰也本來就沒給他 ⇒ **不需要補發**（Matrix 本來也不往前補）|
 
 ⚠️ **唯一的時間差**：拿著舊 `/members` 不放的 client 在**下一次送訊息**吃
 `1506 RoomDevicesChanged`、**什麼都沒送**，重抓 `/members` 就看到新集合。
@@ -95,16 +95,16 @@ HistoryVisibility::Invited => self.user_was_invited(shortstatehash, user_id)  //
 📎 快取也是對的：`room_versions` 的鍵是 `(room_id) → (ShortStateHash, u64)`，而新的
 `m.room.history_visibility` 事件會產生**新的 shortstatehash** ⇒ 舊值對不上、自動重算。
 
-⇒ 🚫 **不為可見性變更加任何廣播接點。** 加了要付 §3 ③ 同一種「漏了就靜默錯」的風險，
+⇒ **禁止為可見性變更加任何廣播接點。** 加了要付 §3 ③ 同一種「漏了就靜默錯」的風險，
 而它買到的只有「早一次送訊息知道」。
 
 ## 5. 不做什麼
 
-- 🚫 **不改金鑰分發本身** —— ⭐ **金鑰是 client 發的**，server 只提供「誰在裡面、各自有哪些裝置」
+- **不改金鑰分發本身** —— ⭐ **金鑰是 client 發的**，server 只提供「誰在裡面、各自有哪些裝置」
   （`Members` ＋ 版本號）。所以這一支改的是**那份清單的範圍**，不是任何加密流程。
-- 🚫 **不補發已經發出去的金鑰**（Matrix 本來就不往前補）。
-- 🚫 **不碰 `knock`**（§2）。
-- 🚫 **不碰 issue #111 的推邀請那一支** —— 兩件事獨立：那支是**通知**，這支是**金鑰分發的範圍**。
+- **不補發已經發出去的金鑰**（Matrix 本來就不往前補）。
+- **不碰 `knock`**（§2）。
+- **不碰 issue #111 的推邀請那一支** —— 兩件事獨立：那支是**通知**，這支是**金鑰分發的範圍**。
 
 ## 6. 測試計畫
 
@@ -115,7 +115,7 @@ HistoryVisibility::Invited => self.user_was_invited(shortstatehash, user_id)  //
 | 🚨 ③ 被邀請者換裝置 | `shared` 房、bob 只被邀請 ⇒ bob 登入第二台裝置 ⇒ **那間房的版本號要變、而且要廣播到**（這條沒寫就是靜默失效的那一格）|
 | `knock` 不算 | 敲門不改版本號，不論可見性 |
 | 可見性改變 | `joined` → `shared` 之後版本號**變**（快取沒把舊值留著）；而 client 拿舊版本號送加密訊息得到 **1506** |
-| 單元：判準本身 | 四種可見性 × 四種 membership 的表格式測試，🚫 不需要 `Services` |
+| 單元：判準本身 | 四種可見性 × 四種 membership 的表格式測試，**不需要** `Services` |
 
 ## 7. ✅ 全部定案（維護者 2026-10-07）
 

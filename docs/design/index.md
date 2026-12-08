@@ -5,7 +5,14 @@
 
 **引用的寫法**（維護者 2026-09-30 定）：程式碼註解與文件裡提到另一份文件，一律寫**從 repo 根目錄算的完整路徑加章節**，
 例如 `/docs/design/keys/room-device-version.md §4.1`；只有指同一份文件自己的章節才只寫 `§4.1`。
-🚫 不帶檔名的 `§N`、以及「橋的設計 §3」「問題書 §6」這類別名，都不要用 —— 搬家或改名時 grep 完整路徑就找得到每一處。
+禁止用不帶檔名的 `§N`、以及「橋的設計 §3」「問題書 §6」這類別名 —— 搬家或改名時 grep 完整路徑就找得到每一處。
+
+**這些規則有一支腳本在檢查**：`python tests/docs/verify-design-docs.py`（從 repo 根目錄跑，約 2 秒）。
+它驗連結、舊檔名、改組前的舊路徑、引用的章節存不存在、每份文件有沒有被這份索引**收成一列**、
+散文裡的 `/docs/...` 路徑是不是真的在這個 repo 裡，以及全 repo 的禁用標記 —— 禁令要寫
+「禁止」或 `FORBID` ＋ 肯定句，陳述只把否定詞粗體。
+⚠️ **它目前要人手動跑**：CI（`.github/workflows/`）是上游的檔案，接進去會在同步上游時衝突，
+所以**改文件之後、commit 之前自己跑一次**。📎 它不是自動閘門 —— 真正擋得住的只有習慣加 review。
 
 ## `overview/`：這個 fork 是什麼
 
@@ -43,7 +50,7 @@
 |---|---|
 | [/docs/design/media/chunked-upload.md](media/chunked-upload.md) | 分塊上傳的設計與取捨（模型被重定三次的紀錄） |
 | [/docs/design/media/chunked-upload-spec.md](media/chunked-upload-spec.md) | **給 client 開發者的線上規格**：byte 怎麼排、每個訊息、錯誤碼、流程 |
-| [/docs/design/media/legacy-upload-concurrency.md](media/legacy-upload-concurrency.md) | 📄 **提案**：傳統 `/upload` 整檔進記憶體 ⇒ 一個全站的 **byte 預算**（permit ＝ byte，預設 1 GiB；維護者 2026-10-07）。🚫 §2.2 寫明**為什麼不是量 process 的 RAM**、§3 寫明**為什麼不能靠把 `max_request_size` 設 0** |
+| [/docs/design/media/legacy-upload-concurrency.md](media/legacy-upload-concurrency.md) | 📄 **提案**：傳統 `/upload` 整檔進記憶體 ⇒ 一個全站的 **byte 預算**（permit ＝ byte，預設 1 GiB；維護者 2026-10-07）。§2.2 寫明**為什麼不是量 process 的 RAM**、§3 寫明**為什麼不能靠把 `max_request_size` 設 0** |
 | [/docs/design/media/media-holders.md](media/media-holders.md) | **現行做法**：持有者集合（外鍵）取代引用計數，誰加、誰拿掉、什麼時候刪 |
 | [/docs/design/media/media-attachments.md](media/media-attachments.md) | E2EE 房間裡 server 讀不到內容，所以附件由送訊息的請求**宣告** |
 | [/docs/design/media/purge-release-set.md](media/purge-release-set.md) | ✅ PR #106＋#107 —— **只留「為什麼」**：A 語意（兩個集合由構造相等）、每房頭像的鍵為什麼是 `(room, user)` 而不是事件、以及為什麼不需要遷移（§4：`mxc_managed`）|

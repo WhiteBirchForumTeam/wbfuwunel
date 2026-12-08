@@ -1,13 +1,13 @@
 # 提案：預設不說自己的版本，要說才設定
 
 > **這份文件回答：server 現在把自己的實作名與版本說給誰聽、為什麼預設該閉嘴、哪些地方不能閉嘴，以及那個設定長什麼樣。**
-> 狀態：📄 **提案，等維護者同意**（維護者 2026-10-01 提）。🚫 還沒實作。
+> 狀態：📄 **提案，等維護者同意**（維護者 2026-10-01 提）。**還沒實作。**
 > 相關：[/docs/design/wire/wire-format.md](../wire/wire-format.md) §6.3（`Control/Hello`）、[/docs/design/wire/api-bridge.md](../wire/api-bridge.md)。
 
 ## 0. 一句話
 
 **`tuwunel_core::version::version()`（帶 git commit 的詳細版本）預設不出現在任何對外的回應裡**；
-新設定 `publish_server_version`（預設 `false`）打開才給。🚫 實作名（`wbfuwunel`）與 `features` **不藏** —— 它們是功能協商要用的。
+新設定 `publish_server_version`（預設 `false`）打開才給。實作名（`wbfuwunel`）與 `features` **不藏** —— 它們是功能協商要用的。
 
 ## 1. 現在說給誰聽（六處，全部查過原始碼）
 
@@ -26,14 +26,14 @@
 
 ## 2. 為什麼不是「全部藏起來」
 
-🚫 **實作名（`wbfuwunel`）不藏，三個理由**：
+**實作名（`wbfuwunel`）不藏，三個理由**：
 
 1. **功能協商靠 `features`，不靠版本號** —— 那是 `Hello` 本來的設計（client 宣告、server 回報）。
    但 client 要**知道這台是不是這個 fork** 才會去讀 `features` 的那些 `org.wbftw.*`。
 2. **聯邦對端需要它** 來處理已知的實作差異，而那是 Matrix 生態的慣例（Synapse、Dendrite 都報）。
 3. 它不隨 commit 變動，所以**不構成「還沒修哪個洞」的資訊**。
 
-🚫 **`features` 不藏**：藏了等於關掉功能協商。它說的是「我會什麼」，不是「我是哪一版」。
+**`features` 不藏**：藏了等於關掉功能協商。它說的是「我會什麼」，不是「我是哪一版」。
 
 ⚠️ **`compiler`（rustc 版本）跟著 `version` 一起藏** —— 它同樣指紋化建置環境，而且沒有任何協商用途。
 

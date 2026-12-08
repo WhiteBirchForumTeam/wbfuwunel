@@ -3,7 +3,7 @@
 > **這份文件回答：接下來做什麼、可能做什麼、明確不做什麼。** 它是給維護者排優先序用的，
 > 不是設計文件 —— 每一項的「為什麼」與「怎麼做」在它指向的那份文件裡，這裡只講順序、狀態、前提。
 >
-> 狀態標記：✅ 已合併 · 🔧 進行中 · 📄 有提案待同意 · 🔲 下一步 · 💭 候選（還沒決定要不要做）· 🚫 明確不做。
+> 狀態標記：✅ 已合併 · 🔧 進行中 · 📄 有提案待同意 · 🔲 下一步 · 💭 候選（還沒決定要不要做）· **明確不做**（直接寫字，沒有符號）。
 > 每一項改狀態時順手改這裡；這裡的狀態如果跟 [`CHANGELOG-fork.md`](../../../CHANGELOG-fork.md) 對不上，以 CHANGELOG 為準。
 >
 > 最後更新：2026-10-11（PR #113 合併後）。⚙️ 等維護者決定的：§2.9 末尾那件（連線死掉後名額 ~5 秒才回來）；§3 的候選；分支 `docs/room-version-prev` 上的提案（每次告知房間版本號時同時帶「變動前的那一個」，讓 client 只查變動的那一個人）。🔲 手上的工作在 §2.15。
@@ -85,7 +85,7 @@ PR #24 合併後對 main 重看一次，加上 `../external-review` 兩輪（202
 |---|---|---|
 | `media/managed-origin` | 既存媒體被縮圖拉進 `mxc_managed` 後 7 天被掃（P1，只有 `create`／Seal 確立受管）；`(mxc, Interfix)` 前綴；頭像幽靈持有者；墓碑 TTL 文件 | ✅ PR #26 |
 | `wbf/auth-and-ws-lifetime` | `/_wbf/*` 與 WebSocket 不查帳號鎖定（P1）；WebSocket 在登出／到期後仍有權限、關機時 `State` 懸空（P1） | ✅ PR #28 |
-| `media/upload-lifecycle` | Seal 在本地儲存收整檔進記憶體、S3 的 1 MiB parts（P1）；`Status` 冷載入不持鎖、sweeper 鎖下不重讀進度（P2）；升級前舊上傳卡配額（P2） | ✅ PR #48（分支名是 `wbf/upload-lifecycle`）。🚫 最後一項（/docs/design/history/review-followups-2026-09-06.md §2.8）**不做**：這個 fork 從未上線，不可能有那種列。⚠️ S3 那半沒有對真的 S3／MinIO 跑過 |
+| `media/upload-lifecycle` | Seal 在本地儲存收整檔進記憶體、S3 的 1 MiB parts（P1）；`Status` 冷載入不持鎖、sweeper 鎖下不重讀進度（P2）；升級前舊上傳卡配額（P2） | ✅ PR #48（分支名是 `wbf/upload-lifecycle`）。最後一項（/docs/design/history/review-followups-2026-09-06.md §2.8）**不做**：這個 fork 從未上線，不可能有那種列。⚠️ S3 那半沒有對真的 S3／MinIO 跑過 |
 
 ### 2.7 ✅ WS 的 `Login`／`Refresh`／`Logout`（提案 #29，實作 PR #30，2026-09-07 合併）
 
@@ -147,7 +147,7 @@ client 側的三條契約在 [/docs/design/events/event-push.md](../events/event
 分批搬：批 1 一般的已登入端點（37 支，PR #56 已合併）、批 2 註冊與要 UIAA 的 8 支（PR #63 已合併：註冊帶 `inhibit_login` 再送原生 `Login`，停用帳號、改密碼、刪裝置的 UIAA 兩輪）。E2EE 的金鑰端點（21 支）也走這座橋，見 §2.12。
 **批 3 ✅ PR #77（2026-09-21 合併，提案 #76）**：房間其餘 8 支（升級、敲門、joined_members、目錄可見性兩支、摘要、階層、mutual_rooms）、關聯與討論串 4 支、過濾器 2 支（`0x12 Sync`）、在線狀態 2 支（`0x15 Receipt`）、capabilities 1 支（`0x1C Misc`），加上**新 kind `0x1D Report`** 的三支檢舉（維護者決定三支放一起，而不是跟著被檢舉的東西分到三個 kind）—— 共 20 支，總表 86 列。⭐ **kind 照 [/docs/design/wire/wire-format.md](../wire/wire-format.md) §3.3 的分配表走**，不是挑一個看起來像的。順便補上 `Hello` 的 `features`（`"stream"`、`"device"`、`"bridge"` —— §2.9 記的那條缺口，**client 要跟**）。同一個端點的舊 URL（`im.nheko.summary`、`uk.half-shot.msc2666`）**不另給 subtype 號**，HTTP 上照舊 —— 維護者 2026-09-20 定的界線：「**bridge 不管內容是什麼，只管怎麼原樣 forward**」。
 **批 4 ✅ PR #81（2026-09-21 合併，提案 #80）**：起於回答「常用的做完了沒」—— 拿 `src/api/router.rs` 註冊的 **177 個 client 端點**逐一對橋的 86 列（而不是照這份文件自己的說法），維護者定了「兩塊都做」：**推播與通知 12 支**（新 kind `0x18 Push`）、**目錄與搜尋 4 支**（`0x13` 續號➕新 kind `0x1A Search`），再加**既有領域裡漏掉的 5 支**（房間別名、時間戳跳轉、媒體設定與連結預覽、TURN）—— 共 21 支，總表 **107 列**。四個新 kind（`0x18`、`0x19 Media`、`0x1A Search`、`0x1B Voip`）的號碼本來就在 §3.3 的分配表上，**這一批沒有要挑的 kind**，`pack.rs` 也一行沒改。
-🚫 **帳號資料的「刪」不搬**（維護者 2026-09-21 同意）：它只有 unstable 路徑（MSC3391 未進規格），`pick_path` 只收 v3 與較新的穩定版本 —— 所以「能讀能寫不能刪」不是漏搬，是 Matrix 還沒定案。
+**帳號資料的「刪」不搬**（維護者 2026-09-21 同意）：它只有 unstable 路徑（MSC3391 未進規格），`pick_path` 只收 v3 與較新的穩定版本 —— 所以「能讀能寫不能刪」不是漏搬，是 Matrix 還沒定案。
 
 ⭐ **到這裡，常用面沒有洞了**：登入註冊、房間與成員、訊息與歷史、媒體、E2EE、裝置與 to-device、已讀與輸入中、關聯與討論串、推播設定、目錄與搜尋、檢舉 —— 全部在通道上。剩下的是明確不搬的（`/sync`、SSO、舊媒體、`/messages`）與 client 日常用不到的（3pid、OpenID、QR 登入、admin），清單在 [/docs/design/wire/api-bridge.md](../wire/api-bridge.md) §3「不搬」。
 🔲 **剩下的一件後續**（審查提的，cirno）：現在的釘名測試守得住「宣告的名字拼錯」，守不住「ruma 有而我沒宣告」（`MediaPreview` 漏了 `ts` 就是這一類）。要結構性消掉，得從 ruma 型別枚舉 query 欄位去反核宣告名單。
@@ -162,7 +162,7 @@ client 側的三條契約在 [/docs/design/events/event-push.md](../events/event
 
 題目與達標條件在問題書 [/docs/design/keys/e2ee-send-guard-problem.md](../keys/e2ee-send-guard-problem.md)（維護者 2026-09-16 要的）：原本「Bob 的新裝置解不解得開」靠一條推播鏈，掉一環就**靜默**送出別人解不開的訊息，而且沒有人知道。
 答案是兩個號碼：每個帳號一個**裝置版本號**（`序號-雜湊`，金鑰一動就前進），每個房間一個**房間版本號**（房間目前狀態裡算得數的成員集合的**雜湊**），`/members` 兩個都帶；有約定的 client 送加密訊息時帶房間版本號，**在房間鎖內比對，對不上回 `1506 RoomDevicesChanged`、訊息不寫入也不扇出**；裝置一變就推 `0x14 0x07 DeviceChanged` 給有約定的連線（加速，不是正確性的來源）。
-🚫 **沒有約定的 client 一切照舊**：HTTP 不檢查、沒宣告 `org.wbftw.device_versions` 的連線不檢查，Matrix 的 `/sync`、`/keys/*` 語意沒動。
+**沒有約定的 client 一切照舊**：HTTP 不檢查、沒宣告 `org.wbftw.device_versions` 的連線不檢查，Matrix 的 `/sync`、`/keys/*` 語意沒動。
 達成狀態逐條（含維護者改過的決定與接受的缺口）在 /docs/design/keys/e2ee-send-guard-problem.md §9；client 端要做的在 `amaid/wbf-matrix-client#45`。
 
 ### 2.14 ✅ WebSocket 連線上限：每 device 4→8，每來源位址 40，以及位址怎麼解析（[/docs/design/wire/pack-pipeline.md](../wire/pack-pipeline.md) §2.1／§2.2，提案 PR #84，實作 PR #85，2026-09-25 合併）
@@ -197,7 +197,7 @@ client 側的三條契約在 [/docs/design/events/event-push.md](../events/event
 | 4 | to-device **單則沒有上限** → 一則 20 MiB 讓受害裝置的佇列永久卡死 | ✅ PR #99 —— 存進佇列前就擋、回 413（維護者 2026-09-29 定）|
 | 6 | 橋的 `fill_path` 沒擋 `.` / `..`：`session_id: "."` 讓 `/room_keys/keys/{id}` 變成 `/room_keys/keys`（刪一個 session 變成刪整個備份）| ✅ PR #100 —— 三層防線：拒 `.`／`..`、拒 `\t\n\r`（它們被**丟掉**不是被編碼，會繞過前者）、執行期比對段數 |
 | 7 | `service/connections.rs` 的 `JoinSet` 只在 `close_and_join()` 回收 → 每條歷來連線留一筆到程序結束 | ✅ PR #101 —— 回收放在 `spawn` 與**每個 task 的最後一步**，正常結束的界限 ≤ 1 筆（panic 的要等下一條連線）。⭐ 真正難查的後果不是記憶體，是關機那行 log 印的 `set.len()` 把死掉的也算進去。⚠️ 審查又抓到一條：第一版用 `Arc` 讓 task 伸回來，那是**參照環**，並且拿掉了 `JoinSet` 掉落即 abort 那道機械層防線（改成 `Weak`）|
-| 8 | `wbf/ws.rs` 的 `Ping(_) \| Pong(_) => continue` 在 revalidate **之前** | ✅ 前半：PR #103（已合併）—— ⭐ 一個死掉的 session 不准送的不是「pack」，是**任何 frame**；閘門移到「這是什麼 frame」之前，只有 Close 與傳輸錯誤比它更前面（[/docs/design/wire/pack-pipeline.md](../wire/pack-pipeline.md) §3.1）。⚠️ 原本控制框照樣把 `wbf_ws_idle_timeout` 歸零，所以失效的 session 只要持續 ping 就無限期開著。<br>⚠️ **行為改變**：同一支把 `wbf_ws_idle_timeout` 預設 **300 → 60 秒**（維護者 2026-10-01 定）—— Ping 是 client 驅動的，所以一個什麼都不送的 client 的洩漏窗口就是這個值，而那是「遠端登出一個被偷的裝置」最壞要等多久。🚨 **client 必須比這個間隔更頻繁地送東西**。<br>✅ **後半：PR #105**（設計在 [/docs/design/wire/session-teardown.md](../wire/session-teardown.md)，PR #104 已合併）—— `remove_device` 一處掛鉤、`end_device_sessions` 只「叫」連線走跟關機同一個出口、停推送與關 socket 是兩道。🚨 **變異驗證把洞印出來**：拿掉掛鉤後 e2e11 `[5.3]` 的 `leaked=` 就是推給一條 token 已不存在的連線的事件。維護者 2026-10-02 定了五件：全部掛進 `remove_device`（它是 20 幾個呼叫點的唯一漏斗）、拆訂閱＋**關連線**、接收迴圈要有**外部取消訊號**（惡意 client 不理 Close，而 socket 只有接收迴圈放得掉）、`users` → `connections` 這條方向可以、🚫 **鎖帳號不另走一條**（`locked_check` 在 `revalidate` 裡，下一個 frame 就關 —— 嚴格講不是破口，代價是最壞一個 idle timeout）|
+| 8 | `wbf/ws.rs` 的 `Ping(_) \| Pong(_) => continue` 在 revalidate **之前** | ✅ 前半：PR #103（已合併）—— ⭐ 一個死掉的 session 不准送的不是「pack」，是**任何 frame**；閘門移到「這是什麼 frame」之前，只有 Close 與傳輸錯誤比它更前面（[/docs/design/wire/pack-pipeline.md](../wire/pack-pipeline.md) §3.1）。⚠️ 原本控制框照樣把 `wbf_ws_idle_timeout` 歸零，所以失效的 session 只要持續 ping 就無限期開著。<br>⚠️ **行為改變**：同一支把 `wbf_ws_idle_timeout` 預設 **300 → 60 秒**（維護者 2026-10-01 定）—— Ping 是 client 驅動的，所以一個什麼都不送的 client 的洩漏窗口就是這個值，而那是「遠端登出一個被偷的裝置」最壞要等多久。🚨 **client 必須比這個間隔更頻繁地送東西**。<br>✅ **後半：PR #105**（設計在 [/docs/design/wire/session-teardown.md](../wire/session-teardown.md)，PR #104 已合併）—— `remove_device` 一處掛鉤、`end_device_sessions` 只「叫」連線走跟關機同一個出口、停推送與關 socket 是兩道。🚨 **變異驗證把洞印出來**：拿掉掛鉤後 e2e11 `[5.3]` 的 `leaked=` 就是推給一條 token 已不存在的連線的事件。維護者 2026-10-02 定了五件：全部掛進 `remove_device`（它是 20 幾個呼叫點的唯一漏斗）、拆訂閱＋**關連線**、接收迴圈要有**外部取消訊號**（惡意 client 不理 Close，而 socket 只有接收迴圈放得掉）、`users` → `connections` 這條方向可以、**鎖帳號不另走一條**（`locked_check` 在 `revalidate` 裡，下一個 frame 就關 —— 嚴格講不是破口，代價是最壞一個 idle timeout）|
 | 3 | `timeline/purge.rs` 的 `release_range` 無條件放掉整段，而迴圈接著**保留** state 與本地事件 → **釋放的集合 ≠ 刪除的集合** | ✅ **PR #107**（設計在 [/docs/design/media/purge-release-set.md](../media/purge-release-set.md)，PR #106 已合併）—— **A 語意**：只有真的被刪的事件才在**同一個 txn 裡**釋放它的持有者 ⇒ 兩個集合由構造相等。🚨 原本最具體的後果是**清一次歷史就把房間頭像的圖刪掉**（`m.room.avatar` 是 state 事件、永遠保留）。📎 順便修掉：backfilled 持有者的 `g_seq` 是負數、低於任何正的 `until` ⇒ 原本每次清歷史都放掉整個 backfill 歷史的持有者。<br>➕ 同一支修 §9：**每房成員頭像**（`m.room.member` 的 `avatar_url`）從來不是持有者 ⇒ **上傳滿 7 天就被掃掉，不需要任何人動手**；新增 `Holder::RoomAvatar { room, user }`（鍵是狀態不是事件，所以一次 swap、沒有順序可搞錯）|
 
 🚨 **#1 順帶暴露一件比它本身更重要的事**：我的「全套測試」指令 `--workspace --exclude tuwunel` 把 `src/main/tests` 整組排除，而那個 bug 又只在 debug build 發作 —— **唯一看得到它的那組測試，正好是唯一沒跑的那組**。兩個盲點互相遮蔽，所以「全套綠」被我當成事實報出去很多次。兩套測試怎麼跑寫在 [/docs/design/build/windows-build.md](../build/windows-build.md)。
@@ -209,7 +209,7 @@ client 側的三條契約在 [/docs/design/events/event-push.md](../events/event
 | `client_ip.rs` 的 `rightmost_x_forwarded_for` 取的是「最右邊**解得開的**」（壞的方向是 fail open）| ✅ **PR #108** —— 同一支加了本機 peer 的寫死 header 鏈（[/docs/design/wire/client-ip-header-chain.md](../wire/client-ip-header-chain.md)）|
 | bridge router 缺 `CatchPanicLayer` | ✅ **PR #109**（機制在 [/docs/design/wire/api-bridge.md](../wire/api-bridge.md) §2.1）|
 | `m.room.member` 的 `avatar_url` 不算持有者 | ✅ **PR #107**（§2.15 第 3 列的 ➕ 那半）|
-| 🚫 **WS handler 自己的** panic —— 不經過任何 HTTP router，所以 `CatchPanicLayer` 救不到（服務用 router 的外層 layer 同理）| 🔲 **未做**。維護者 2026-10-06：「那個另外處理，先小的完成再說吧」。要包的是 **task** 不是一層 middleware，而且要先決定 panic 之後連線是關掉還是回一則 `Error` 繼續 |
+| **WS handler 自己的** panic —— 不經過任何 HTTP router，所以 `CatchPanicLayer` 救不到（服務用 router 的外層 layer 同理）| 🔲 **未做**。維護者 2026-10-06：「那個另外處理，先小的完成再說吧」。要包的是 **task** 不是一層 middleware，而且要先決定 panic 之後連線是關掉還是回一則 `Error` 繼續 |
 
 
 ### 2.16 ✅ 邀請走自己的訂閱線（[/docs/design/events/invites-on-the-wire.md](../events/invites-on-the-wire.md)，issue #111，實作 PR #113，2026-10-10 合併）
@@ -223,7 +223,7 @@ wbf 帳號**收不到也查不到邀請**：`Event/Push` 只推已加入的房�
 就是拿它過濾的。前提錯了之後長出來的一串補丁全部作廢。📕 教訓記在 CHANGELOG 那一列。
 
 ⚠️ **行為與限制**：聯邦邀請的縮減狀態現在會**修剪**（只留建議的 type、丟單則 > 65536、上限 16 格）；
-🚫 **房名／頭像仍是對方的說法，而且修不掉** —— 縮減狀態不是 PDU，而且就算是也驗不動（驗授權要
+**房名／頭像仍是對方的說法，而且修不掉** —— 縮減狀態不是 PDU，而且就算是也驗不動（驗授權要
 房間狀態，而邀請的定義就是還沒加入，那是循環）。⇒ client 的義務見那份文件 §8 ⑥。
 
 ⏳ **接著的兩支，設計都已經定案**：
@@ -376,7 +376,7 @@ event`）⇒「窗含錨點」要自己做：`scan_start_including` 把游標往
 
 | 項目 | 一句話 | 前提 / 觸發條件 |
 |---|---|---|
-| 📄 **預設不說自己的版本** | 詳細版本（**帶 git commit**）現在有**六處**對外說，其中三處**不用認證** —— 等於指出「這台跑哪個 commit」，對著公開 repo 就查得出它還沒修哪些洞。新設定 `publish_server_version`（預設 `false`）。🚫 實作名與 `features` 不藏（功能協商要用）。提案：[/docs/design/wire/hide-server-version.md](../wire/hide-server-version.md) | 維護者 2026-10-01 提；⏳ 提案裡有四件要他決定（設定名、User-Agent 要不要一起藏、`/_tuwunel/server_version` 要不要加認證、`compiler` 是否跟著藏）|
+| 📄 **預設不說自己的版本** | 詳細版本（**帶 git commit**）現在有**六處**對外說，其中三處**不用認證** —— 等於指出「這台跑哪個 commit」，對著公開 repo 就查得出它還沒修哪些洞。新設定 `publish_server_version`（預設 `false`）。實作名與 `features` **不藏**（功能協商要用）。提案：[/docs/design/wire/hide-server-version.md](../wire/hide-server-version.md) | 維護者 2026-10-01 提；⏳ 提案裡有四件要他決定（設定名、User-Agent 要不要一起藏、`/_tuwunel/server_version` 要不要加認證、`compiler` 是否跟著藏）|
 | 💭 歷史保留政策 | 事件超過 N 天自動 purge（config ＋ 每房間覆寫 ＋ 一個 worker 呼叫既有的 `purge_history`），原文備份跟著同一期限走 | 維護者 2026-09-03 的看法是**事件一直長是自然的，不必加**。列在這裡是因為若哪天要「算得出來的容量」變成「有上限的容量」，這是唯一的開關 |
 | 💭 遠端媒體快取 TTL | 別台伺服器的媒體被抓來快取後沒有過期時間，收集器也不碰它 | **只有打開聯邦才會發生**（`allow_federation = false` 時連出去的請求在 `federation/execute.rs` 就被擋）。開聯邦之前必做 |
 | 💭 RocksDB 空間回收 | 刪除只寫 tombstone 記錄，空間靠 compaction；大量清理後可能要手動 compaction 或調 periodic compaction | 第一次大量刪房或 purge 之後量一次（`migrate-references` 已拔掉） |
@@ -395,11 +395,11 @@ event`）⇒「窗含錨點」要自己做：`scan_start_including` 把游標往
 
 ## 5. 明確不做
 
-- 🚫 **server 端內容過濾／轉檔**：E2EE 下只看得到密文，做不到（/docs/design/overview/why-not-matrix-and-core-design.md §5.4、§5.5）。
-- 🚫 **與 Matrix 規格相容**：一旦要相容，每個改進都得走 MSC 流程。
-- 🚫 **fork 成熟客戶端**：拿到的是 UI 的掌控權，不是系統的（核心設計 Phase 2）。
-- 🚫 **改 crate 名、binary 名、設定路徑**：跟上游每次 merge 都衝突，永久的（[/docs/design/overview/fork-overview.md](fork-overview.md)）。
-- 🚫 **刪除的寬限期**：維護者要立刻生效；「刪錯能救」的答案是重新上傳。
+- **server 端內容過濾／轉檔**：E2EE 下只看得到密文，做不到（/docs/design/overview/why-not-matrix-and-core-design.md §5.4、§5.5）。
+- **與 Matrix 規格相容**：一旦要相容，每個改進都得走 MSC 流程。
+- **fork 成熟客戶端**：拿到的是 UI 的掌控權，不是系統的（核心設計 Phase 2）。
+- **改 crate 名、binary 名、設定路徑**：跟上游每次 merge 都衝突，永久的（[/docs/design/overview/fork-overview.md](fork-overview.md)）。
+- **刪除的寬限期**：維護者要立刻生效；「刪錯能救」的答案是重新上傳。
 
 ## 6. 每一項怎麼進來
 

@@ -96,7 +96,7 @@ offset  size  欄位          說明
   2 太嚴苛：一個偶發的壞框（見上面那張表的明文那一跳）就把一條好好的連線踢掉，而重連付的代價比那個壞框大得多。
 - 📎 **為什麼「好的就歸零」而不是慢慢回血**：這個計數器管的是**協議層的認不認得**，不是流量。
   有人用「7 個壞、1 個好」的節奏繞過它，換到的也只是「每個壞框換一個 `Error` 回應」—— 那是**限速**該管的事（§6.3.4），不是這裡。
-  🚫 不要把兩件事塞進同一個計數器：一個變數同時管兩種閾值，兩邊都會調不準。
+  禁止把兩件事塞進同一個計數器：一個變數同時管兩種閾值，兩邊都會調不準。
 - **HTTP 路徑沒有這個計數器**：一個請求一個 pack、沒有連線可關，壞框就回一個 `Error`（§6.2）。
 - ✅ **實作到位**：`ws.rs` 的 `FrameHealth`（計的是「連續幾個解不開的框」，跟上面的負數計法等價：連續 8 次 ⇔ 計數器到 −8），
   旋鈕是 `wbf_ws_corrupt_budget`。測試：「8 個壞框關線」、「中間夾一個好 pack 就重新算」、「預算 0 也至少給一個框」。
@@ -131,13 +131,13 @@ offset=4  size=8   id  ＝ [id_type: 1 byte] ‖ [值: 7 byte 大端]
 1. 🚨 **server 驗型別與 `(kind, subtype)` 對不對得上**，不符 → `InvalidRequest`。不驗的話型別只是裝飾。
 2. **需要會話的包填 `0`** → `InvalidRequest`；**不需要會話的包填了非 0** → `InvalidRequest`。
    📎 後者今天就已經是事實（`Hello`、`Download/*`、`Upload/Create` 一律填 0，向量檔可證），所以這條是把既有慣例寫成規則，不是新負擔。
-3. **值只剩 56 bit。** `g_seq` 與上傳 id 都遠在這之下（2⁵⁶ ≈ 7.2 × 10¹⁶）；真的超過就**拒絕**（fail closed），🚫 不截斷。
+3. **值只剩 56 bit。** `g_seq` 與上傳 id 都遠在這之下（2⁵⁶ ≈ 7.2 × 10¹⁶）；真的超過就**拒絕**（fail closed），禁止截斷。
 4. **型別不重用、號碼不回收** —— 跟 `code_id` 同一條（§3.4）。
 5. ⭐ **鑄了 id 的 `Ack` 要把組好的 id 回給 client**（`Upload/Create` 的 `{"id": …}`、`Stream/Draft` 的 `{"id": …}` ＋ 既有的 `g_seq`）。
    不然「把型別併進值裡」這個位元運算，每個 client、每種語言都要自己寫對一次。
 
 ⚠️ **server 保證的與不保證的，寫清楚**（維護者 2026-09-12 定 A 方案）：`0x01` 是 client 自己鑄的，
-所以 server 驗的是**型別對不對**，🚫 **不驗**「同一條連線內有沒有重複」—— 它看不到 client 的表。
+所以 server 驗的是**型別對不對**，**不驗**「同一條連線內有沒有重複」—— 它看不到 client 的表。
 ⭐ 因此**跨型別**的碰撞（上傳 id 撞到某個 `g_seq`）由協議擋住；**同型別內**的重複是**發的人自己的責任**：
 誰發的誰負責不撞。這條要明寫，免得有人以為 server 保證了它其實沒檢查的事。
 
@@ -151,7 +151,7 @@ Matrix 對 media id 只要求 1–255 個 `[A-Za-z0-9_-]`，所以**不需要 pa
 - 剩下的值要維持**整數個 byte** —— mxc 才能直接印成 14 個字元。4 bit 會剩 60 bit＝7.5 byte，media id 變成 15 個字元、要定一條補位規則，⭐ **而那正是會被下一個實作者漏掉的那種規則**。
 - 讀型別是**一次固定偏移的 byte 讀取**，不是位移＋遮罩；這段每個 client 都要重寫一次。
 - 2 bit 只有 4 個值，**今天就用光**（無、client、`g_seq`、upload），下次要加就又是一次 breaking。
-- 🚫 **不在這個 byte 裡放版本號**：pack 的第 0 個 byte 已經是版本，兩套版本機制之後會有「誰說了算」的問題；
+- 禁止**在這個 byte 裡放版本號**：pack 的第 0 個 byte 已經是版本，兩套版本機制之後會有「誰說了算」的問題；
   而且 `header_id_seq()` 必須在 **CRC 還沒驗過**時用固定偏移把 `id` 挖出來回 `Error`，佈局隨版本而變會讓那件事變成「要先知道版本才讀得懂」。
 
 ⚠️ **升級的代價，寫清楚**：
@@ -159,7 +159,7 @@ Matrix 對 media id 只要求 1–255 個 `[A-Za-z0-9_-]`，所以**不需要 pa
 | 什麼 | 會怎樣 |
 |---|---|
 | **升級當下正在進行的分塊上傳** | ⛔ **失效**。舊的上傳 id 是整 64 bit，在新格式裡表達不出來；client 重新 `Create` 就好（本來就是斷線後的正常路徑） |
-| **已經存在的媒體** | ✅ 不受影響。它們的 media id 是 16 個字元的字串，與 14 個字元的新 id 不會相撞；🚫 任何人都不要驗 media id 的長度 |
+| **已經存在的媒體** | ✅ 不受影響。它們的 media id 是 16 個字元的字串，與 14 個字元的新 id 不會相撞；禁止任何人驗 media id 的長度 |
 | **舊 client** | ⛔ 每一個帶 `id` 的包都會被拒（`InvalidRequest`）—— 這就是 [BREAKING] 的意思 |
 
 **跟這支一起改的**：`/docs/design/wire/wbf-vectors.json` 重出（順手補上一直沒有的 `0x02 Stream` 七個包）、e2e 腳本、`/docs/design/media/chunked-upload-spec.md` 的 id 敘述，以及 client repo 的協議同步 issue（[wbf-matrix-client#29](http://ai.zooy.cc:30008/amaid/wbf-matrix-client/issues/29)）。
@@ -187,11 +187,11 @@ Matrix 對 media id 只要求 1–255 個 `[A-Za-z0-9_-]`，所以**不需要 pa
 
 | kind | subtype | meta（JSON） | data |
 |---|---|---|---|
-| `0x01 Control` | `0x01 Hello` | `{ "protocol": 1, "client": "…", "features": [...] }`（client 的 `features` server **只讀一項**：`"org.wbftw.device_versions"`，記在這條連線上、下一個 `Hello` 覆蓋，見 [/docs/design/keys/room-device-version.md](../keys/room-device-version.md) §6.2、§7.1；meta 不是 JSON 或沒有這個清單＝沒宣告）。回應 `{ "protocol", "server", "engine", "engine_version", "features", "connection_id", "recent_default_limit", "recent_max_limit", "seek_default_limit", "recent_default_batch", "recent_max_batch", "max_connections_per_device", "max_connections_per_address", "chunk_size_default", "chunk_size_large", "data_max_bytes" }` —— `features` 目前是 `["upload","download","recent","seek","batch","seq","attachments","login","push","stream","device","bridge","org.wbftw.device_versions"]`；兩個 `max_connections_*` 是**這一刻**的設定，它們可以熱改，🚫 **client 不要把它們當成不變量**；`connection_id` 只給除錯（HTTP 上是 0）；**`data_max_bytes` 是這台 server 的單包 data 上限，client 照它切包，🚫 不要寫死**（預設在 PR #50 從 16 MiB 降到 2 MiB） | 無 |
+| `0x01 Control` | `0x01 Hello` | `{ "protocol": 1, "client": "…", "features": [...] }`（client 的 `features` server **只讀一項**：`"org.wbftw.device_versions"`，記在這條連線上、下一個 `Hello` 覆蓋，見 [/docs/design/keys/room-device-version.md](../keys/room-device-version.md) §6.2、§7.1；meta 不是 JSON 或沒有這個清單＝沒宣告）。回應 `{ "protocol", "server", "engine", "engine_version", "features", "connection_id", "recent_default_limit", "recent_max_limit", "seek_default_limit", "recent_default_batch", "recent_max_batch", "max_connections_per_device", "max_connections_per_address", "chunk_size_default", "chunk_size_large", "data_max_bytes" }` —— `features` 目前是 `["upload","download","recent","seek","batch","seq","attachments","login","push","stream","device","bridge","org.wbftw.device_versions"]`；兩個 `max_connections_*` 是**這一刻**的設定，它們可以熱改，**禁止 client 把它們當成不變量**；`connection_id` 只給除錯（HTTP 上是 0）；**`data_max_bytes` 是這台 server 的單包 data 上限，client 照它切包，禁止寫死**（預設在 PR #50 從 16 MiB 降到 2 MiB） | 無 |
 | | `0x02 Ack` | 各 kind 定的回應內容；`IS_RESPONSE = 1`，`id`、`seq` 抄請求 | 視 kind（`Download/Read` 的回應 data 是讀出的 bytes） |
 | | `0x03 Error` | `{ "code_id": <序號>, "code": "…", "message": "…" }` ＋ 該 code 定義的欄位；程式比對 `code_id`，`code` 是它的名字；**完整清單在 §3.4**，那張表是唯一的來源 | 無 |
 | | `0x04 Ping` / `0x05 Pong` | `{ "nonce": … }` | 無 |
-| `0x02 Stream`（草稿，[/docs/design/events/streaming-messages.md](../events/streaming-messages.md)） | `0x01 Draft` | ⚠️ **這個 kind 的 meta 不是 JSON，是 room id 本身**（UTF-8 文字）——`id` 已經說了是哪則草稿，meta 只剩房間。`Draft` 的 `id` **整個填 0**（型別 `0x00`：還沒有草稿可指）；回應 `{ "event_id", "g_seq", "id" }`，**`id` ＝ `0x02 ‖ g_seq`（§2.2），之後每包直接抄它填 header 的 `id`** —— 🚫 client 不要自己疊型別 byte；**只走 WS**。房間人數超過 `wbf_draft_max_room_members` → `Conflict` | 無 |
+| `0x02 Stream`（草稿，[/docs/design/events/streaming-messages.md](../events/streaming-messages.md)） | `0x01 Draft` | ⚠️ **這個 kind 的 meta 不是 JSON，是 room id 本身**（UTF-8 文字）——`id` 已經說了是哪則草稿，meta 只剩房間。`Draft` 的 `id` **整個填 0**（型別 `0x00`：還沒有草稿可指）；回應 `{ "event_id", "g_seq", "id" }`，**`id` ＝ `0x02 ‖ g_seq`（§2.2），之後每包直接抄它填 header 的 `id`** —— 禁止 client 自己疊型別 byte；**只走 WS**。房間人數超過 `wbf_draft_max_room_members` → `Conflict` | 無 |
 | | `0x02 Abandon` | `id` = 草稿 id；只有作者能發；回應 `{ "redaction_event_id" }` —— 它就是 redact 那則錨，訂閱者從**普通的 `Event/Push`** 收到 | 無 |
 | | `0x03 Keypoint`（作者） | **完整內容**，接收者拿它換掉整個 buffer。`seq` 是作者的片計數（**從 1 起**，0 保留），⚠️ `prev` 必須是 **0**：它自己就是起點 | **`prev`(u32 大端) ‖ 密文** |
 | | `0x04 Delta`（作者） | 相對於 `prev` 那一片之後的狀態的差異；差異本身是 client 之間的約定，server 不讀 | 同上 |
@@ -200,7 +200,7 @@ Matrix 對 media id 只要求 1–255 個 `[A-Za-z0-9_-]`，所以**不需要 pa
 | | *三種片共同* | 片**不回 Ack**（盡快語意，掉了就掉了）；server 只做三個無狀態檢查：data ≥ 4 byte、`seq ≥ 1`、`Keypoint` 的 `prev` = 0，不合都是 `InvalidRequest`。⭐ `prev` 讓接收者**套之前**就知道自己對不對得上；中途加入或漏掉一片都會對不上 → 發 `Demand` | |
 | `0x03 Upload` | `Create` `Chunk` `Status` `Seal` `Abort` | [/docs/design/media/chunked-upload.md](../media/chunked-upload.md) §4 | 塊 bytes（`Chunk`） |
 | `0x04 Download` | `Info` `Read` | [/docs/design/media/chunked-upload.md](../media/chunked-upload.md) §5 | 回應的 data 是讀出的 bytes |
-| `0x05 Invite` | `0x01 Fetch` | `{ "ci_seq"?: u64, "batch"?: n }`，**`id` 由 client 選**；回應是一串 `0x02 Batch`，不是 `Ack`；**只走 WS**。🚨 `ci_seq` 是**同一輪之內的續傳游標**，🚫 不是跨連線保存的水位 —— 不帶就是正確的叫法（它補不到「邀請被收回」，見 [/docs/design/events/invites-on-the-wire.md](../events/invites-on-the-wire.md) §3.3）| 無 |
+| `0x05 Invite` | `0x01 Fetch` | `{ "ci_seq"?: u64, "batch"?: n }`，**`id` 由 client 選**；回應是一串 `0x02 Batch`，不是 `Ack`；**只走 WS**。🚨 `ci_seq` 是**同一輪之內的續傳游標**，**不是**跨連線保存的水位 —— 不帶就是正確的叫法（它補不到「邀請被收回」，見 [/docs/design/events/invites-on-the-wire.md](../events/invites-on-the-wire.md) §3.3）| 無 |
 | | `0x02 Batch`（只有 server → client） | `{ "tc", "bc", "os", "ns", "counts": [u64…], "r" }`：這一輪總共幾筆、這批幾筆、這批**最舊／最新**的 count、逐筆的 count、這批之後還剩幾筆；🚨 **`r = 0` 才算補完**。⚠️ 沒有 `more`（`Event`／`Device` 的 `more` 是「這窗停在上限」，而這一輪跑到完為止）。`id` 抄 `Fetch`，`seq` 從 0 嚴格 +1 | `bc` 筆，每筆 u32 大端長度 ＋ 一間房的 JSON `{ "room_id", "inviter"?, "is_direct", "reason"?, "state": [ …縮減狀態… ] }`。⭐ **一筆就是一間房**（state 包在裡面）|
 | | `0x04 Subscribe` | `{}`，**`id` 由 client 選**（之後每個 `Push`／`Gone` 抄它）；回應 `{ "latest_count" }`；**只走 WS** | 無 |
 | | `0x05 Unsubscribe` | `{}`；回應 `{}`；沒訂也是 no-op | 無 |
@@ -211,15 +211,15 @@ Matrix 對 media id 只要求 1–255 個 `[A-Za-z0-9_-]`，所以**不需要 pa
 | | `0x03 Logout` | `{ "all"?: bool }`；回應 `{}`，緊接 server 送 Close 1000 關線 | 無 |
 | `0x14 Event` | `0x01 Recent` | `{ "rooms"?: ["!…"], "limit": 320?, "cg_seq": <g_seq>?, "before": <g_seq>?, "batch": 10? }`（沒帶 `rooms` = 每個加入的房；**一個房 ＋ `before` 就是那個房的歷史**；點名了不在的房→ `Forbidden`），**`id` 由 client 選**（回應抄它）；回應是一串 `0x03 Batch`，不是 `Ack`；**只走 WS**，HTTP 回 `Error(Unsupported)` | 無 |
 | `0x14 Event` | `0x08 Seek` | `{ "room_id": "!…", "event_id"?: "$…", "g_seq"?: <g_seq>, "direction": "newer" \| "older", "limit": 20?, "batch": 10? }` —— **從一個錨點往一個方向**讀一扇窗。🔴 `room_id` 必填且**剛好一個房**（不在 → `Forbidden`）；**錨點 `event_id` 與 `g_seq` 剛好給一個**（都給／都不給 → `InvalidRequest`；翻不到、outlier、看不到、不在那個房 → **都是 `NotFound`**）；`direction` 必填，⚠️ 故意沒有預設值。🔴 **窗含錨點那則**，兩個方向都含 ⇒ 帶 `g_seq = ls` 續下一窗時**有一則重疊**（client 本來就按 `g_seq` 去重）。`limit` 預設 **20**（`wbf_seek_default_limit`），上限沿用 `wbf_recent_max_limit`。回應是一串 `0x03 Batch`，`older` 是新→舊、`newer` 是舊→新；**只走 WS**。見 [/docs/design/events/seek-window.md](../events/seek-window.md) | 無 |
-| `0x14 Event` | `0x03 Batch`（只有 server → client） | `{ "tc", "bc", "fs", "ls", "r", "more" }`：這一窗總則數、這批則數、**這批第一則／最後一則**的 g_seq（⚠️ 不是「最新／最舊」—— `Seek` 的 `newer` 方向順序是反的，而這兩個欄位不該因為方向換一套意思）、這批之後還剩幾則；`r = 0` 就是這窗結束。**`more`**：這窗停在上限（`limit` 或 `wbf_window_max_bytes`）、**行進方向上**可能還有（`older` 是更舊的、`newer` 是更新的）—— 🚨 **判斷「還要不要翻下一窗」看它，不看 `tc < limit`**（沒有這個欄位當 `true`）。`id` **抄請求**（`Recent` 或 `Seek`），`seq` 從 0 嚴格 +1 | `bc` 則事件，每則 u32 大端長度 ＋ 事件 JSON（含 `room_id`；`unsigned` 帶 `org.wbftw.wbfuwunel.r_seq` 與 `…g_seq`），**順序跟著請求的方向**（`Recent` 與 `Seek` 的 `older` 是新到舊、`Seek` 的 `newer` 是舊到新 ⇒ 🚫 `fs ≥ ls` 不是不變量），見 [/docs/design/events/room-seq-and-recent.md](../events/room-seq-and-recent.md) §2、[/docs/design/events/seek-window.md](../events/seek-window.md) §4、[/docs/design/wire/pack-pipeline.md](pack-pipeline.md) §6 |
+| `0x14 Event` | `0x03 Batch`（只有 server → client） | `{ "tc", "bc", "fs", "ls", "r", "more" }`：這一窗總則數、這批則數、**這批第一則／最後一則**的 g_seq（⚠️ 不是「最新／最舊」—— `Seek` 的 `newer` 方向順序是反的，而這兩個欄位不該因為方向換一套意思）、這批之後還剩幾則；`r = 0` 就是這窗結束。**`more`**：這窗停在上限（`limit` 或 `wbf_window_max_bytes`）、**行進方向上**可能還有（`older` 是更舊的、`newer` 是更新的）—— 🚨 **判斷「還要不要翻下一窗」看它，不看 `tc < limit`**（沒有這個欄位當 `true`）。`id` **抄請求**（`Recent` 或 `Seek`），`seq` 從 0 嚴格 +1 | `bc` 則事件，每則 u32 大端長度 ＋ 事件 JSON（含 `room_id`；`unsigned` 帶 `org.wbftw.wbfuwunel.r_seq` 與 `…g_seq`），**順序跟著請求的方向**（`Recent` 與 `Seek` 的 `older` 是新到舊、`Seek` 的 `newer` 是舊到新 ⇒ `fs ≥ ls` **不是**不變量），見 [/docs/design/events/room-seq-and-recent.md](../events/room-seq-and-recent.md) §2、[/docs/design/events/seek-window.md](../events/seek-window.md) §4、[/docs/design/wire/pack-pipeline.md](pack-pipeline.md) §6 |
 | `0x14 Event` | `0x04 Subscribe` | `{ "rooms"?: ["!…"], "cg_seq"?: <g_seq> }`，**`id` 由 client 選**（之後每個 `Push` 抄它）；沒帶 `rooms` = 帳號層（所有加入的房，含之後加入的）；回應 `{ "latest_g_seq", "joined", "skipped": […] }`；**只走 WS** | 無 |
 | | `0x05 Unsubscribe` | `{ "rooms"?: ["!…"] }`；沒帶 = 全退；回應 `{}`；退不存在的是 no-op。**退訂退的是當下的 channel，不是黑名單**：帳號層訂閱者（`Subscribe` 沒帶 `rooms`）點名退掉某房之後，**再加入那個房時仍會被自動加回來** | 無 |
 | | `0x06 Push`（只有 server → client） | `{ "bc", "fs", "ls", "gap": bool }`；`id` 抄 `Subscribe`，`seq` 每推一次 +1；`gap: true` = 前面有推送被丟，**或 `cg_seq` 的補窗被上限截斷了**（PR #53，帶在補窗的第一個 `Push`），用 `Recent` 補；事件驅動類，不 Ack、不重送，見 [/docs/design/events/event-push.md](../events/event-push.md) | `bc` 則事件，跟 `Batch` 同一個長度前綴切法 |
 | | `0x07 DeviceChanged`（只有 server → client） | `{ "user_id", "device_version", "rooms": { "!房": <房間版本號>, … }, "gap": bool }`；**只推給 `Hello.features` 宣告過 `org.wbftw.device_versions` 的連線**，沒宣告的連線永遠收不到。某人的裝置版本號變了（換裝置、換金鑰、交叉簽章、簽章），這條連線訂閱中而且他在裡面的房間，各帶新的房間版本號；**一條連線一次變動只收一個**，不管共同幾個房。`id`、`seq`、`gap` 跟這條連線的 `Push` 共用（同一個 `Event/Subscribe`）。事件驅動類，不 Ack、不重送；丟了由 `gap` 提醒、最後由送出時的 `1506` 擋，見 [/docs/design/keys/room-device-version.md](../keys/room-device-version.md) §6 | 無 |
 | `0x14 Event` | `0x02 Send` | `{ "room_id", "type", "txn_id", "attachments": [mxc…], "room_version"? }`；回應 `{ "event_id" }`。`room_version`（u64）：這一則加密訊息的房間金鑰是照哪個房間版本號發的，對不上回 `Error(RoomDevicesChanged)`（1506）、什麼都沒送。只檢查 `m.room.encrypted`；宣告過 `org.wbftw.device_versions` 的連線送加密訊息漏帶是 `InvalidRequest`，見 [/docs/design/keys/room-device-version.md](../keys/room-device-version.md) §7 | 事件 content 的 JSON（E2EE 就是 `m.room.encrypted` 的 content）。`attachments` 是 server 讀不到密文時唯一的引用來源，見 [/docs/design/media/media-attachments.md](../media/media-attachments.md) |
-| `0x16 Device` | `0x04 Subscribe` | `{ "device_id" }`（`cd_seq` 仍然收但 🚫 client 不該送，見 [/docs/design/keys/to-device.md](../keys/to-device.md) §3.1.2），**`id` 由 client 選**（之後每個 `Push`、`CryptoState` 抄它）；`device_id` 必須是這條連線 session 的那個，否則 `Error(Forbidden)`；回應 `{ "latest_cd_seq" }`；**只走 WS**。⚠️ 一個裝置同時只有一條連線在收，而且**後來的接手** —— 被接手的那條收到 `Error(Superseded)`（1505），見 [/docs/design/keys/to-device.md](../keys/to-device.md) §4 | 無 |
+| `0x16 Device` | `0x04 Subscribe` | `{ "device_id" }`（`cd_seq` 仍然收但禁止 client 送，見 [/docs/design/keys/to-device.md](../keys/to-device.md) §3.1.2），**`id` 由 client 選**（之後每個 `Push`、`CryptoState` 抄它）；`device_id` 必須是這條連線 session 的那個，否則 `Error(Forbidden)`；回應 `{ "latest_cd_seq" }`；**只走 WS**。⚠️ 一個裝置同時只有一條連線在收，而且**後來的接手** —— 被接手的那條收到 `Error(Superseded)`（1505），見 [/docs/design/keys/to-device.md](../keys/to-device.md) §4 | 無 |
 | | `0x05 Unsubscribe` | `{}`；回應 `{}`；沒訂也是 no-op。退訂**同時解除裝置綁定**，下一條連線不必靠搶佔就拿得到 | 無 |
-| | `0x01 Fetch` | `{ "limit": 1000? }`，**`id` 由 client 選**；回應是一串 `0x02 Batch`，不是 `Ack`；**只走 WS**。⭐ **不帶 `cd_seq` 就是正確的叫法**：從佇列**最舊的還沒銷毀的**一則開始，翻頁靠銷毀；`cd_seq` 仍然收但 🚫 client 不該送（[/docs/design/keys/to-device.md](../keys/to-device.md) §3.1.2）。📎 `limit: 0` 就是「不要」，回一則空 `Batch` | 無 |
+| | `0x01 Fetch` | `{ "limit": 1000? }`，**`id` 由 client 選**；回應是一串 `0x02 Batch`，不是 `Ack`；**只走 WS**。⭐ **不帶 `cd_seq` 就是正確的叫法**：從佇列**最舊的還沒銷毀的**一則開始，翻頁靠銷毀；`cd_seq` 仍然收但禁止 client 送（[/docs/design/keys/to-device.md](../keys/to-device.md) §3.1.2）。📎 `limit: 0` 就是「不要」，回一則空 `Batch` | 無 |
 | | `0x02 Batch`（只有 server → client） | `{ "tc", "bc", "ot", "nt", "counts": [u64…], "r", "more" }`：這一窗總則數、這批則數、這批**最舊／最新**的 count、逐則的 count、之後還剩幾則；`r = 0` 就是這窗結束；`more` 跟 `Event/Batch` 同一個意思（這窗停在上限，後面可能還有）。⚠️ 名字是 `ot`／`nt` 不是 `fs`／`ls`，因為**順序相反**：to-device 是**舊到新**（client 照這個順序匯入再銷毀） | `bc` 則項目，跟 `Event/Batch` 同一個長度前綴切法 |
 | | `0x06 Push`（只有 server → client） | `{ "bc", "ot", "nt", "counts": [u64…], "gap": bool }`；`id` 抄 `Subscribe`，`seq` 每推一次 +1；`gap: true` = 前面有推送被丟，或 `Subscribe{cd_seq}` 的補窗被上限截斷了，用 **`Fetch{}`**（不帶 `cd_seq`）補 | 同上 |
 | | `0x03 ItemsDestroy` | `{ "tc" }`；**data 是 `tc` 個 u64 大端的 count**（不是 JSON、不是前綴，就是 `tc × 8` byte）；`tc` 與 data 長度對不上 → `Error(InvalidRequest)`，**一則都不刪**；只有持有這個佇列的連線能發，否則 `Error(Forbidden)`。回應**先** `Control/Ack`（只表示收到命令），**再**一則 `0x07 ItemsDestroyed` | `tc × 8` byte |
@@ -267,7 +267,7 @@ Matrix 對 media id 只要求 1–255 個 `[A-Za-z0-9_-]`，所以**不需要 pa
 ### 3.4 錯誤詞表（`Control/Error` 的 `code`）
 
 `code` 是**給程式讀的**：client 照它決定重試、重登、還是放棄。`message` 是給人讀的，措辭隨時會變，
-🚫 **client 不要 parse `message`**。這張表是唯一的來源。
+**禁止 client parse `message`**。這張表是唯一的來源。
 
 ✅ **實作到位（2026-09-10）**：`RejectCode`（`src/core/wbf/error_code.rs`）是這張表在程式裡的投影 ——
 `Reject::code` 只收它的變體，呼叫點**沒辦法**再現編一個字串；每個 `Error` 的 meta 帶 `code_id` 與 `code`。
@@ -279,19 +279,19 @@ Matrix 對 media id 只要求 1–255 個 `[A-Za-z0-9_-]`，所以**不需要 pa
 | `code_id` | code | 什麼意思 | 誰產生 | 額外欄位 | client 該怎麼辦 |
 |---|---|---|---|---|---|
 | 1001 | `UnsupportedVersion` | pack 的版本位不是這個 server 支援的 | pack 解碼 | | 升級 client；重試沒有用（這個跟 `Corrupt` 一樣扣 §2.1 的計數器） |
-| 1002 | `Corrupt` | **這個 pack 解不開**：CRC 對不上、被截斷、保留旗標有值、送的是文字 frame | pack 解碼 | | 重連**一次**就好；再來一次就是編碼端的 bug（實務上多半是，見 §2 的 📎），往上報，🚫 不要一直重連 |
+| 1002 | `Corrupt` | **這個 pack 解不開**：CRC 對不上、被截斷、保留旗標有值、送的是文字 frame | pack 解碼 | | 重連**一次**就好；再來一次就是編碼端的 bug（實務上多半是，見 §2 的 📎），往上報，禁止一直重連 |
 | 1101 | `UnknownKind` | 這個 `(kind, subtype)` 沒有 handler | pack 解碼（kind 位未分配）、原生准入表、或**橋的分配表**（帶 bit4 時只查橋的表，不帶時只查原生的；/docs/design/wire/api-bridge.md §2.3） | | 這個 server 不會做這件事；別重試。📎 兩條路都**不**扣 §2.1 的計數器 —— 框是好的 |
 | 1102 | `Unsupported` | 有 handler，但**不走這個傳輸**（例：`Recent`／`Subscribe`／`Session` 只走 WS）。📎 另外是橋與原生兩條路各自的防呆：bit4 跟走到的路不符（分流已經保證，實務上不會出現） | 准入表、兩條路的防呆 | | 換傳輸（開 WS），不是重試 |
 | 1103 | `TooLarge` | 超過 `wbf_meta_max_bytes`／`wbf_data_max_bytes`，或上傳宣告的大小上限 | 准入表、上傳 | | 切小再送 |
 | 1201 | `InvalidRequest` | pack 解得開，但 **meta／data 不是這個 subtype 要的**：JSON 壞、型別錯、缺欄位、值超出範圍、mxc 解不出來 | 各 handler | | client 的 bug；照 `message` 修，重送同樣的東西一定再錯 |
 | 1301 | `Unauthorized` | 沒登入，或身分**不再**有效（token 到期、被撤、帳號被鎖） | session 閘門 | `errcode`、`status`、`soft_logout`?（見表下） | 重新登入；WS 通常隨即被關（Close 1008） |
 | 1302 | `Forbidden` | 身分驗過了但**不准**：憑證錯、帳號停用、不支援的登入 `type` | 登入 | | 不要自動重試；看 `errcode` |
-| 1401 | `RateLimited` | 太快了 | 限速閘門 | `retry_after_ms` | 等那麼久再試，🚫 不要立刻重打 |
+| 1401 | `RateLimited` | 太快了 | 限速閘門 | `retry_after_ms` | 等那麼久再試，禁止立刻重打 |
 | 1402 | `TooManyConnections` | 這個 device 的 WS 名額滿了（`wbf_ws_max_connections_per_device`） | `admit` 閘門 | `max_connections` | 關掉一條舊的再連；這條連線隨即被關 |
 | 1403 | `TooManyConnectionsFromAddress` | 這個來源位址的 WS 名額滿了（`wbf_ws_max_connections_per_address`；IPv6 按 `/64` 算） | 升級前的位址閘門（**在讀 token 之前**） | `max_connections` | ⚠️ **不要建議使用者「關掉一條舊的」** —— 撞到的連線可能一條都不是他開的（同一個 NAT／辦公室／代理後面的別人）。等一下再試，或換一條網路 |
 | 1501 | `NotFound` | 指名的東西不存在（上傳 id、媒體） | 各 handler | | 重建那個東西，或放棄 |
 | 1502 | `Conflict` | 請求**合法**，但跟 server 目前的狀態衝突（例：這個上傳已經封存／已經完成） | 上傳等有狀態的 kind | | 先讀狀態（`Upload/Status`）再決定；重送同一個請求還是會衝突 |
-| 1503 | `OutOfOrder` | 有序類的 `seq` 不是接收端等的那個（§4） | 有序類 | `expected_seq` | 從 `expected_seq` 重送，🚫 不要自己重排 |
+| 1503 | `OutOfOrder` | 有序類的 `seq` 不是接收端等的那個（§4） | 有序類 | `expected_seq` | 從 `expected_seq` 重送，禁止自己重排 |
 | 1504 | `Truncated` | 上傳觸到大小上限，被封成不完整（可以 Seal） | 上傳 | `received`、`total_len`、`finished`、`truncated` | 照那幾個數字決定 Seal 還是 Abort |
 | 1505 | `Superseded` | **這個訂閱被同一裝置後來的連線接手了**，它到此為止（`0x16 Device`，見 [/docs/design/keys/to-device.md](../keys/to-device.md) §4） | 獨佔型訂閱的註冊表 | | 這條連線的那個訂閱已經沒了，別再等它的 `Push`；要收就重訂（但那會把現在那條踢掉）。⚠️ 連線本身沒關，它的其他訂閱照常 |
 | 1506 | `RoomDevicesChanged` | 加密的 `Event/Send` 帶的 `room_version` **不是房間現在的**：從那之後有人加入、離開、被踢或封鎖，或成員的裝置變了。**什麼都沒送**（見 [/docs/design/keys/room-device-version.md](../keys/room-device-version.md) §7） | `Event/Send`（在房間鎖內比對） | `room_version`：房間現在的號碼 | 重拿成員清單（`Members`）、只重查版本號變了的人、補發房間金鑰（有人離開就換一把），帶新號碼重送。要不要重試、重試幾次是 client 的事 |
@@ -318,9 +318,9 @@ Matrix 對 media id 只要求 1–255 個 `[A-Za-z0-9_-]`，所以**不需要 pa
 | 1500–1599 | 狀態 | 請求對，但跟 server 現在的狀態對不上 |
 | 1900–1999 | server 自己的錯 | 不是 client 的問題 |
 
-- 🚫 **`0` 永遠不是合法的 code_id。** 序號從 1000 起就是為了這個：欄位漏了、反序列化拿到預設值的 `0`，
+- **`0` 永遠不是合法的 code_id。** 序號從 1000 起就是為了這個：欄位漏了、反序列化拿到預設值的 `0`，
   必須是「不認得」而不是某個真的碼 —— 佔位值要一眼看得出是佔位值。
-- 🚫 **序號與名字都不重用。** 一個 code 退役就留在表上標 `retired`，號碼不給下一個用；
+- 禁止**重用序號與名字**。一個 code 退役就留在表上標 `retired`，號碼不給下一個用；
   否則舊 client 會拿新語意去套舊行為，而它不會知道。
 
 ⚠️ **`Error` 幾乎都是某個請求的回應，`Superseded`(1505) 是唯一的例外**：它是 server **主動**送的，
@@ -330,17 +330,17 @@ Matrix 對 media id 只要求 1–255 個 `[A-Za-z0-9_-]`，所以**不需要 pa
 它會一直以為自己還在收金鑰。
 
 🚨 **code 一律事先定義**（維護者 2026-09-10 指定）：要發一個新的錯誤，順序是**先在這張表加一列**（序號、名字、意思、client 該怎麼辦），
-再改程式。🚫 呼叫點不准現編一個碼 —— 那正是 `Conflict` 長到 11 個呼叫點、`Corrupt` 被拿去講「JSON 格式錯」的原因：
+再改程式。禁止呼叫點現編一個碼 —— 那正是 `Conflict` 長到 11 個呼叫點、`Corrupt` 被拿去講「JSON 格式錯」的原因：
 沒有人一次看過全部的碼，也就沒有人發現它們在說謊。⭐ 程式那邊的列舉是這條規則的閘門：加不了新變體，就編不出新碼。
 
 🚨 **client 收到不認得的 code：不認得就不認得**（維護者 2026-09-10 指定）——
 當成「這個請求失敗了，而且**不知道**能不能重試」：不重試、往上報，把 `code_id`、`code` 與 `message` 原樣留在 log 裡。
 
-- 🚫 不要落到 `Internal` 那條「退避重試」的路徑 —— 猜錯的方向是對 server 無限重打。
-- 🚫 不要**只**看序號範圍就自己補一套行為。範圍是給人除錯與分類看的，**不是**「同一家就照同一套處理」的授權；
+- 禁止落到 `Internal` 那條「退避重試」的路徑 —— 猜錯的方向是對 server 無限重打。
+- 禁止**只**看序號範圍就自己補一套行為。範圍是給人除錯與分類看的，**不是**「同一家就照同一套處理」的授權；
   真的要照家族處置，那個處置必須先寫進這張表，那它就不是「不認得的 code」了。
 - ⭐ 因此**加新 code 永遠是相容的**：舊 client 會安全地不懂它，而不是誤解它。這也是 `message` 存在的理由 ——
-  不認得 code 的時候它是唯一能給人看的東西，所以 message 要像句人話；但仍然 🚫 不給程式 parse。
+  不認得 code 的時候它是唯一能給人看的東西，所以 message 要像句人話；但仍然禁止程式 parse。
 
 ⭐ **兩組最容易混的，分界寫在這裡**：
 
@@ -391,7 +391,7 @@ WebSocket 本身保證到達順序，所以**順序錯一定是邏輯錯誤**，
 會話由開啟它的那個指令命名 —— `Subscribe`、`Fetch`、`Recent`、**`Seek`**、`Upload/Create` —— 之後屬於它的每一包都抄那個 `id`，
 `seq` 只在**那段會話內**遞增。
 
-| 🚫 不是這樣 | 為什麼不行 |
+| 不是這樣 | 為什麼不行 |
 |---|---|
 | 每個 kind 一個計數 | 同一條連線上同 kind 的兩段會話會共用一個序列（e2e7 就有兩個上傳交錯），兩邊都看不出哪一包是自己的 |
 | 每條連線一個計數 | 一條連線同時背房間推送與 to-device 推送（這是**正常形狀**，不是特例），互相看起來就像對方漏了號 |
@@ -440,7 +440,7 @@ meta 只在 handler 真的需要時才解析，而且 `Control/Ack` 這種熱路
 - 升級時的驗證跟標準 client 路由一樣多：token 存在、沒到期、**帳號沒被鎖**（MSC3939，`M_USER_LOCKED` 401）。`POST /_wbf/v1/pack` 同一套。
 - 升級時驗過的不算永久：server 記住 `Session { user, device, token }`，**每個 frame 處理前重驗一次**（token 仍解到同一個 user 與 device、沒到期、沒被鎖），而且在**解碼之前**、也在**分辨這是什麼 frame 之前**：⭐ 一個死掉的 session 不准送的不是「pack」是**任何 frame** —— 控制框原本在分流裡就 `continue` 掉、卻照樣把 idle 計時歸零（外部審查 #8，見 [/docs/design/wire/pack-pipeline.md](pack-pipeline.md) §3.1）。已失效的 session 也不能靠送壞封包讓連線活着（review，rumia）。
   登出、撤 device、到期、鎖帳號都在**下一個 frame** 生效：回 `Error(Unauthorized)`（pack 觸發時帶那個 pack 的 `id`／`seq`；⚠️ **控制框沒有 header 可抄，`id`／`seq` 是 `0`／`0`**），接著 server 送 Close `1008`（policy）關線。
-  代價是每個 frame 多一次 token 點讀與一次鎖定讀（⚠️ 含控制框：一條閒置連線的 keep-alive 原本 0 次讀，現在每次都讀），跟一個 HTTP 請求本來就付的一樣；🚫 不做「每 N 秒才驗」的快取，那是一份會過期的真相。
+  代價是每個 frame 多一次 token 點讀與一次鎖定讀（⚠️ 含控制框：一條閒置連線的 keep-alive 原本 0 次讀，現在每次都讀），跟一個 HTTP 請求本來就付的一樣；禁止做「每 N 秒才驗」的快取，那是一份會過期的真相。
 - 關機：server 進入 stopping 就對每條連線送 Close `1001`（going away；不用 IANA 的 `1012` service restart，.NET 的 `ClientWebSocket` 會把 1012 當協定錯誤斷線）並結束它的 task；`Services::stop` **等所有連線的 task 結束**才往下走
   （`Services.connections`），因為 handler 拿的 `State` 是 `Services` 的裸指標，升級後的 socket 活得比 request 久，不等就是 use-after-free。
   等最多 `JOIN_TIMEOUT`（15 秒）：連線的 loop 看到 stopping 就自己結束，會等到超時的只有卡在某個永不返回的呼叫裡的 task，那時 abort 它（drop future 連帶 drop 對 `Services` 的借用），不讓一條連線卡整個關機（review，rumia）。
@@ -483,7 +483,7 @@ meta 只在 handler 真的需要時才解析，而且 `Control/Ack` 這種熱路
 | `0x03 Logout` | `{ "all"?: bool }`（`all` = 撤這個 user 的全部 device，對應 `/logout/all`） | `{}`，緊接 Close `1000` 關線 | `Error(Unauthorized)`（這條連線本來就沒登入） |
 
 **不自己發明欄位**：meta 直接餵給既有的 login／refresh／logout 邏輯，client 不用學第二套；server 端要做的是把 `login_route` 的本體（驗證 → 發 token → 建或更新 device）
-抽到 `tuwunel_service`（例：`users::login::issue_session`），HTTP 路由與 WS handler 都叫它。🚫 不在 `api/client/wbf/` 裡複製一份登入流程。
+抽到 `tuwunel_service`（例：`users::login::issue_session`），HTTP 路由與 WS handler 都叫它。禁止在 `api/client/wbf/` 裡複製一份登入流程。
 
 **Login 的 `type` 只收 `m.login.password` 與 `m.login.token`**（後者是 SSO 流程最後一步的一次性 token）。SSO／OIDC 本身要瀏覽器重導，走 HTTP；
 `m.login.application_service` 與 JWT 也留在 HTTP（appservice 不會用 WS 登入，JWT 之後有需要再加）。收到別的 `type` 回 `Error(Forbidden)`，message 說明。
@@ -532,7 +532,7 @@ HTTP `/login` 現在**沒有**限速（只有 OIDC 端點有 `oidc_rc_per_second
   • **`localhost_ip = []` 又走 unix socket** → 沒有東西救得了，塌。
   ⚠️ 塌掉的後果是**可用性**，而且外人維持得住：預設 `login_rc_per_second = 1`，限速又在憑證檢查**之前**，所以一個未登入的人每秒一發 login 就能把補回來的 token 抽乾 → **全站 login／refresh 長期 429**。
   **部署須知**：代理在另一台就**一定要設** `reverse_proxy_ip_header`（例 `rightmost_x_forwarded_for`）—— 不只為了限速準不準，是為了別讓全站共用一個桶。真的兩條都做不到（前面那層不送任何 header），就把 `login_rc_per_second` 設成 `0`、在前面那層限速，別留一個任何人都抽得乾的共用桶。
-- 🚫 不做「連錯 N 次鎖帳號」：那是讓攻擊者能鎖住別人帳號的 DoS 入口。
+- 禁止做「連錯 N 次鎖帳號」：那是讓攻擊者能鎖住別人帳號的 DoS 入口。
 
 #### 6.3.5 `Hello`
 

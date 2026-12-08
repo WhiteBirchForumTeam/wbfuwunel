@@ -97,7 +97,7 @@ kind `0x14 Event`（/docs/design/wire/wire-format.md §3.3 已分配給 send／m
 [/docs/design/events/seek-window.md](seek-window.md)。`Recent` 這一支的語意是「**追到現在**」
 （所以它有 `cg_seq` 這個水位、而且預設從最新那端開始）。
 ⚠️ 兩者**共用回應的 `0x03 Batch`**，所以下面 `fs`／`ls` 的定義是「第一則／最後一則」，
-🚫 不是「最新／最舊」。
+**不是**「最新／最舊」。
 
 - `rooms`：只讀這幾個房間；省略（或 `null`）= **每個加入的房**（原本的行為）。⭐ **一個房間 ＋ `before` 就是那個房間的歷史** —— 不必另開一個 subtype，因為它跟「最近 N 則」本來就是同一個問題，只是窗窄了一點。
   🚨 **點名了一個你不在的房，整個請求回 `Forbidden`**，而不是默默把它留白 —— `Subscribe` 把這種房間列進 `skipped` 照常登記（那是一個長期登記，部分成功有意義），但**一扇窗是一個問題的答案**，而缺了一個房間的答案是錯的、而且 client 看不出來。
@@ -127,7 +127,7 @@ server **不記任何跨請求的狀態**，下一窗是 client 再叫一次 `Re
     每台有成員的伺服器各有一份副本，而**從別台開的房間加入時，拿到的是當下狀態加最近幾則**，更早的歷史在別人手上。
     HTTP `/messages` 往回翻到邊界時會去聯邦抓（`backfill_if_required`），`Recent` **不會**。
     📎 今天 `allow_federation = false`，每個房的第一則必然是本站寫的 `m.room.create`，所以兩者沒有差別；
-    等哪天開了聯邦，client 🚫 不要把「窗到底了」讀成「這個房間沒有更早的歷史」—— 那時最後一個 Batch 會多一個明確的邊界旗標（相容的增補），要更早的歷史走 `/messages`。
+    等哪天開了聯邦，client 禁止把「窗到底了」讀成「這個房間沒有更早的歷史」—— 那時最後一個 Batch 會多一個明確的邊界旗標（相容的增補），要更早的歷史走 `/messages`。
   - `more`：這一窗停在**上限**（`limit` 或 `wbf_window_max_bytes`），**行進方向上**可能還有（`Recent` 永遠是更舊的；`Seek` 的 `newer` 是更新的，見 [/docs/design/events/seek-window.md](seek-window.md) §4）；`false` = 停在沒有事件了。同一窗每個 Batch 都一樣（PR #53，欄位語意的權威在 [/docs/design/wire/pack-pipeline.md](../wire/pack-pipeline.md) §6.2）。
   - 不變量：`tc = 已送 + bc + r`。空窗（`tc = 0`）送一個 `bc = 0, r = 0, fs = ls = 0` 的 Batch。
 - data：`bc` 則事件，每則 **u32 大端長度 ＋ 事件 JSON bytes**（不是 JSON 陣列：client 切事件只看四個 byte，不掃逗號、不先 parse 整段），

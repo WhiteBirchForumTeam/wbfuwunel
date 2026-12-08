@@ -18,7 +18,7 @@ fn a_panic_message_is_carried_whichever_type_it_unwound_as() {
 	assert_eq!(
 		get_panic_details(&7_u32),
 		"Unknown internal server error occurred.",
-		"🚫 never empty: it is the only thing saying which panic this was"
+		"never empty: it is the only thing saying which panic this was"
 	);
 }
 
