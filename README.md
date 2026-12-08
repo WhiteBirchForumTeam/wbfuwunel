@@ -72,7 +72,8 @@ cargo build --release
 ```
 
 Windows 上的完整流程、依賴與實跑驗證在
-[/docs/design/build/windows-build.md](docs/design/build/windows-build.md)。設定檔從
+[/docs/design/build/windows-build.md](docs/design/build/windows-build.md)；OpenBSD 8.0 跟上游文件（7.9）不一樣的地方和實測在
+[/docs/design/build/openbsd-build.md](docs/design/build/openbsd-build.md)。設定檔從
 [`tuwunel-example.toml`](tuwunel-example.toml) 複製後修改，`server_name` 與 `database_path`
 必填。第一個註冊的帳號是伺服器管理員。
 

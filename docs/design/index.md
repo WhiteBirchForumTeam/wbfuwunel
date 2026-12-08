@@ -21,6 +21,7 @@
 | 文件 | 講什麼 |
 |---|---|
 | [/docs/design/build/windows-build.md](build/windows-build.md) | Windows 上的 MSVC 環境、e2e profile、🚨 **兩套測試**（單元與整合）各自怎麼跑 |
+| [/docs/design/build/openbsd-build.md](build/openbsd-build.md) | OpenBSD 8.0 跟上游 7.9 文件不一樣的地方、實際編與實跑 1.9.0 的結果、執行時不需要 shell（給 chroot） |
 
 ## `wire/`：線上格式與載著它的管線
 
