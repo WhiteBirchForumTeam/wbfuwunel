@@ -69,6 +69,7 @@
 | [/docs/design/keys/to-device.md](keys/to-device.md) | `0x16 Device` 的訂閱、推送與銷毀。🚨 §2：水位是**佇列頭**，`Fetch` 不要帶 `cd_seq` |
 | [/docs/design/keys/room-device-version.md](keys/room-device-version.md) | 裝置版本號、房間版本號、送出時比對（`1506`）、裝置變動廣播 |
 | [/docs/design/keys/invite-key-scope.md](keys/invite-key-scope.md) | ✅ **維護者 2026-10-07 已同意，等實作**：被邀請者算不算進房間版本號／裝置清單，看 `history_visibility`。🚨 §3 有兩個會**靜默**失效的接點 |
+| [/docs/design/keys/key-backup.md](keys/key-backup.md) | 📕 **調查紀錄**：spec 的金鑰備份怎麼定（client 加密、🚨 `mac` 是對空字串做的）、我們的 server 做什麼（原樣存 ＋ 重複上傳的取捨是 **server 的工作**）、以及 §5 維護者定的 client 做法（通關密語 → 對稱金鑰 → 上傳前加密）|
 | [/docs/design/keys/e2ee-send-guard-problem.md](keys/e2ee-send-guard-problem.md) | ⚠️ **問題書不是提案**：上一份要回答的題目與達標條件 |
 
 ## `accounts/`：server 自己擁有的帳號
