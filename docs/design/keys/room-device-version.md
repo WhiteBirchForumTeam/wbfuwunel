@@ -97,21 +97,41 @@
 
 ### 4.1 公式
 
-> **房間版本號 ＝ hash(房間目前狀態裡 `membership` 是 `join`、`leave` 或 `ban` 的每個成員 → 他的 membership ＋（已加入的話）他的 F1 裝置版本號)**
+> **房間版本號 ＝ hash(房間目前狀態裡**算進金鑰範圍**的每個成員 → 他的 membership ＋（有裝置版本號的話）他的 F1 裝置版本號)**
+>
+> **算進金鑰範圍的是**：`join`、`leave`、`ban`，以及 —— 房間的 `m.room.history_visibility`
+> **不是** `joined` 時 —— `invite`。`knock` 一律不算。
+> 判準與理由在 [/docs/design/keys/invite-key-scope.md](invite-key-scope.md) §2。
 
 - 型別：u64 —— **SHA-256 的前 8 個 byte（大端）**，不再是位置。
 - **每一項的 bytes**：membership 的小寫字串（`join`／`leave`／`ban`），而 `join` 再接一個 **`0xFF`** 分隔符加上那個人的裝置版本號字串；`leave`／`ban` 沒有裝置版本號，也沒有分隔符。例：`b"join\xFF3-810b7c3be4"`、`b"leave"`。
   - 📌 `0xFF` 不是合法的 UTF-8，而 membership 與 `序號-雜湊`（`\d+-[0-9a-f]{10}`）都是 ASCII —— 它不會跟兩邊的內容撞。要自己驗算的 client 必須用同一個分隔符。
 - **輸入就是 client 在 `/members` 看到的那個字串**（`DeviceVersion::to_wire`，`序號-雜湊`），所以這個值是「client 看到的那份名單」的指紋，client 自己重算得出來。
   - ⚠️ **要重算就不能帶 `membership=join` 篩過**：`leave` 與 `ban` 也算進雜湊，篩過的那份回應看不到他們。要驗算就拉**不帶篩選**的整份名單。
+  - ⚠️ **而重算還要第二個輸入：房間的 `m.room.history_visibility`**（它決定 `invite` 算不算）。
+    🔴 **沒有那則狀態事件時當 `shared`** —— Matrix 的預設如此，這台 server 的
+    `user_can_see_event` 也是（`state_accessor/user_can.rs` 三處都 `map_or(Shared, …)`），
+    而兩邊若不一致就會出現「看得到訊息、但金鑰範圍算不到他」。
+  - 📌 **但「號碼變了就重抓」才是契約，重算只是可選的驗算**：client 不必重算也能用
+    （[/docs/design/keys/invite-key-scope.md](invite-key-scope.md) §8.3）。
+  - 🔴 **`/members` 的 `room_version` 永遠是整個房間的**，不隨 `?membership=` 篩選而變
+    （篩選只影響 `chunk`）。client 拿它去跟 `Event/Send` 的閘門比，兩邊算的必須是同一個集合。
 - 框架照 `device_keys_hash`：**先按 user_id 排序、每一項加 4 byte 大端長度前綴**再串接。沒有長度前綴的話 `("ab", "c")` 與 `("a", "bc")` 會串成同一串（user_id 與 item 各自一個前綴）。
 - **截到 64 bit 夠用**：跟 §3.4 同一條理由 —— 雜湊只用來**核對**。要僥倖撞上的是兩份真的不同的名單（2⁻⁶⁴），而不是有人能遞一份名單來撞它 —— 名單是 server 自己讀的房間狀態，不是輸入。
 - **房間版本號只為了分發房間金鑰**，所以只看「會改變誰拿金鑰」的事（維護者 2026-09-17）：
-  - **`invite`、`knock` 不算**：沒有權限看訊息的人不必管；他真的加入時，那則 `join` 自然讓版本號變。
+  - **`knock` 一律不算**：敲門的人還沒有任何人同意他進來。
+  - **`invite` 看房間的 `m.room.history_visibility`**（維護者 2026-10-07 改）：`joined` 不算，
+    `invited`／`shared`／`world_readable` **算**。
+    📕 **2026-09-17 原本寫的是「`invite` 一律不算」，理由是「沒有權限看訊息的人不必管」** ——
+    而那個前提被 `history_visibility` 推翻了一半：非 `joined` 的房，被邀請者**加入之後看得到
+    被邀請期間的訊息**，所以那些訊息的金鑰本來就該給他。⭐ 這不是我們多給，是**走回 Matrix 的
+    語意**（matrix-sdk 的 `share_room_key` 本來就是 `Joined ⇒ JOIN`、否則 `JOIN | INVITE`）——
+    當初那個決定是 fork 自己的偏離。判準見 [/docs/design/keys/invite-key-scope.md](invite-key-scope.md) §2。
   - **`join` 算**：多一個人要拿金鑰。
   - **`leave`、`ban`（含被踢，踢出就是別人發的 `leave`）算**：少一個人。
   - 📎 被邀請後拒絕（`invite` → `leave`）的那則 `leave` 也會算進去，版本號多變一次、線上送出者多被擋一次。要排除它得去讀 `prev_content`，規則會變複雜；多變一次是安全側，**不為它加條件**。
-- **「已加入成員」才算裝置版本號**：被邀請但還沒加入的人不算（維護者 2026-09-17）。
+- **算進金鑰範圍的人才算裝置版本號**：`join` 一律算；`invite` 在非 `joined` 的房算
+  （維護者 2026-10-07）。`leave`／`ban` 沒有裝置版本號 —— 他們已經不拿金鑰了，只是「集合變了」要被看見。
 
 ### 4.2 🚨 為什麼是雜湊，不是「位置的最大值」
 
