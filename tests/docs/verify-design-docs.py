@@ -252,7 +252,12 @@ else:
         if parts[-1] == "index.md":
             continue
         root_path = "/" + "/".join(parts)
-        if root_path not in index:
+        # 🚨 A row, not a mention: `root_path in index` also passed when some
+        # other row's prose happened to name the path, which is not an entry a
+        # reader can find the document by (#133, 審查者 rumia's probe: adding
+        # one sentence naming the path turned the failure green).
+        row = r"^\|\s*\[" + re.escape(root_path) + r"\]"
+        if not re.search(row, index, re.MULTILINE):
             problems.append("NOT IN INDEX  " + root_path)
 
 # 6. the banned marker, anywhere in the repo's own text
@@ -271,8 +276,8 @@ BANNED_MARK = "\U0001F6AB"
 for path in walk_files(None):
     try:
         text = read(path)
-    except (UnicodeDecodeError, OSError):
-        continue  # not text, so nobody reads polarity from it
+    except OSError:
+        continue  # unreadable; `read` already returns "" for non-UTF-8 bytes
     for line_no, line in enumerate(text.splitlines(), start=1):
         if BANNED_MARK in line:
             problems.append("BANNED MARK  " + path + ":" + str(line_no))
