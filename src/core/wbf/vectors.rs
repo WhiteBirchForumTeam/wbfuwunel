@@ -232,6 +232,14 @@ fn current() -> Value {
 			// A 2xx is Control/Ack with IS_RESPONSE and IS_BRIDGED: the status
 			// and the forwarded headers in meta, the Matrix response body in data.
 			pack("bridge_ack", Kind::Control, 0x02, Flags::IS_RESPONSE.union(Flags::IS_BRIDGED), 0, 50, br#"{"headers":{"content-type":"application/json"},"status":200}"#, br#"{"event_id":"$t0p1c:localhost"}"#),
+			// 🔴 The shape a client aligns on for /docs/design/keys/invite-key-scope.md:
+			// in a room whose `history_visibility` is not `joined`, the **invited**
+			// member carries `org.wbftw.device_version` too, and the
+			// `org.wbftw.room_version` at the top is the whole room's -- it does not
+			// change with `?membership=`. 📎 The numbers here are illustrative: what
+			// is pinned is where the fields sit, because the contract is "the number
+			// moved, fetch again", not "you can recompute the number".
+			pack("bridge_members_invite_counted", Kind::Control, 0x02, Flags::IS_RESPONSE.union(Flags::IS_BRIDGED), 0, 51, br#"{"headers":{"content-type":"application/json"},"status":200}"#, br#"{"chunk":[{"content":{"membership":"join"},"state_key":"@alice:localhost","type":"m.room.member","unsigned":{"org.wbftw.device_version":"4-0123456789"}},{"content":{"membership":"invite"},"state_key":"@bob:localhost","type":"m.room.member","unsigned":{"org.wbftw.device_version":"7-89abcdef01"}}],"org.wbftw.room_version":81240}"#),
 			// Anything else is Control/Error, with Matrix's own errcode beside
 			// the channel's code and the Matrix error body in data.
 			pack("bridge_error_forbidden", Kind::Control, 0x03, Flags::IS_RESPONSE.union(Flags::IS_BRIDGED), 0, 51, br#"{"code":"Forbidden","code_id":1302,"errcode":"M_FORBIDDEN","message":"You don't have permission to post that to the room.","status":403}"#, br#"{"errcode":"M_FORBIDDEN","error":"You don't have permission to post that to the room."}"#),

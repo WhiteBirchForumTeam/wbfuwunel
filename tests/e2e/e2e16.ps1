@@ -132,7 +132,13 @@ $tokA = $regA.access_token; $tokB = $regB.access_token; $tokC = $regC.access_tok
 $bobDevice1 = $regB.device_id
 
 $null = Http POST '/_matrix/client/v3/keys/upload' @{ device_keys = (Device-Keys $bob $bobDevice1 'Ym9ia2V5b25lZm9yZTJlMTY') } $tokB
-$room = (Http POST '/_matrix/client/v3/createRoom' @{ preset = 'private_chat' } $tokA).json.room_id
+# 🔴 `history_visibility: joined` on purpose, and the whole scenario depends on it: with any other
+# visibility an invite IS counted (/docs/design/keys/invite-key-scope.md §2), so the checks below that
+# read "an invite does not move the room version" are only true in a `joined` room. A plain
+# `preset = private_chat` is **shared** -- the server writes that on creation -- which is why the
+# `shared` behaviour gets its own rooms further down.
+$joinedState = @(@{ type = 'm.room.history_visibility'; state_key = ''; content = @{ history_visibility = 'joined' } })
+$room = (Http POST '/_matrix/client/v3/createRoom' @{ preset = 'private_chat'; initial_state = $joinedState } $tokA).json.room_id
 $null = Http POST "/_matrix/client/v3/rooms/$(Enc $room)/invite" @{ user_id = $bob } $tokA
 $null = Http POST "/_matrix/client/v3/rooms/$(Enc $room)/join" @{} $tokB
 
@@ -289,6 +295,58 @@ Check '[1.11b] re-inviting a member who left does not bring back a room version 
   ([uint64]$rvReinvite -ne [uint64]$rvBan -and [uint64]$rvReinvite -ne [uint64]$rvBeforeInvite -and [uint64]$rvReinvite -ne [uint64]$rvKick -and (Is-1506 $afterReinvite $rvReinvite)) `
   "before_invite=$rvBeforeInvite ban=$rvBan kick=$rvKick reinvite=$rvReinvite"
 
+# ================= invite key scope (/docs/design/keys/invite-key-scope.md) =================
+# The room above is `joined`, so an invite never counted there. These rooms are the other half of
+# §2: anything but `joined` counts an invited member, because they read what was said while they
+# were invited once they join -- so those keys are theirs and the version has to move.
+
+$sharedState = @(@{ type = 'm.room.history_visibility'; state_key = ''; content = @{ history_visibility = 'shared' } })
+$sharedRoom = (Http POST '/_matrix/client/v3/createRoom' @{ preset = 'private_chat'; initial_state = $sharedState } $tokA).json.room_id
+$defaultRoom = (Http POST '/_matrix/client/v3/createRoom' @{ preset = 'private_chat' } $tokA).json.room_id
+$defaultVisibility = (Http GET "/_matrix/client/v3/rooms/$(Enc $defaultRoom)/state/m.room.history_visibility/" $null $tokA).json.history_visibility
+$rvSharedBefore = Room-Version (Members $tokA $sharedRoom)
+$null = Http POST "/_matrix/client/v3/rooms/$(Enc $sharedRoom)/invite" @{ user_id = $bob } $tokA
+$mShared = Members $tokA $sharedRoom
+$rvSharedAfter = Room-Version $mShared
+$bobInvite = @($mShared.json.chunk | Where-Object { $_.state_key -eq $bob -and $_.content.membership -eq 'invite' }) | Select-Object -First 1
+Check '[1.12a] a `shared` room counts the invited member: the version moves and that invite carries a device version' `
+  ([uint64]$rvSharedAfter -ne [uint64]$rvSharedBefore -and $null -ne $bobInvite -and "$($bobInvite.unsigned.'org.wbftw.device_version')" -match '^\d+-[0-9a-f]{10}$') `
+  "before=$rvSharedBefore after=$rvSharedAfter invite_version=$($bobInvite.unsigned.'org.wbftw.device_version')"
+
+Check '[1.12b] a room created without asking is `shared`, so this is the default and not a corner case' `
+  ($defaultVisibility -eq 'shared') "default=$defaultVisibility"
+
+# 🔴 The contract the client relies on: the version at the top is the whole room's, so it cannot
+# change with the query. A filtered version would be computed over a different set than the gate in
+# `Event/Send` uses, and the client would be refused for ever (§8.1 contract A).
+$filtered = Http GET "/_matrix/client/v3/rooms/$(Enc $sharedRoom)/members?membership=join" $null $tokA
+$filteredHasInvite = @($filtered.json.chunk | Where-Object { $_.content.membership -eq 'invite' }).Count
+Check '[1.12c] `?membership=join` filters the chunk but not the room version' `
+  ($filtered.status -eq 200 -and $filteredHasInvite -eq 0 -and [uint64](Room-Version $filtered) -eq [uint64]$rvSharedAfter) `
+  "filtered=$(Room-Version $filtered) unfiltered=$rvSharedAfter invites_in_chunk=$filteredHasInvite"
+
+# Making the history visible counts the people already invited, and the client holding the number
+# from before is refused rather than sending a key the new set would not match (§4).
+$turning = (Http POST '/_matrix/client/v3/createRoom' @{ preset = 'private_chat'; initial_state = $joinedState } $tokA).json.room_id
+$null = Http POST "/_matrix/client/v3/rooms/$(Enc $turning)/invite" @{ user_id = $bob } $tokA
+$rvWhileJoined = Room-Version (Members $tokA $turning)
+$null = Http PUT "/_matrix/client/v3/rooms/$(Enc $turning)/state/m.room.history_visibility/" @{ history_visibility = 'shared' } $tokA
+$rvAfterOpening = Room-Version (Members $tokA $turning)
+$afterOpening = Send-Event $wsA $turning 'm.room.encrypted' $rvWhileJoined 't-vis'
+Check '[1.12d] opening the history counts the already-invited member, and the number from before is refused' `
+  ([uint64]$rvAfterOpening -ne [uint64]$rvWhileJoined -and (Is-1506 $afterOpening $rvAfterOpening)) `
+  "joined=$rvWhileJoined shared=$rvAfterOpening reply=$($afterOpening.metaText)"
+
+# Knocking is nobody agreeing to let that person in, so no visibility counts it (§2).
+$knockRoom = (Http POST '/_matrix/client/v3/createRoom' @{ preset = 'public_chat'; initial_state = $sharedState; room_version = '10' } $tokA).json.room_id
+$knockRule = Http PUT "/_matrix/client/v3/rooms/$(Enc $knockRoom)/state/m.room.join_rules/" @{ join_rule = 'knock' } $tokA
+$rvBeforeKnock = Room-Version (Members $tokA $knockRoom)
+$knock = Http POST "/_matrix/client/v3/knock/$(Enc $knockRoom)" @{} $tokC
+$rvAfterKnock = Room-Version (Members $tokA $knockRoom)
+Check '[1.12e] a knock on a `shared` room does not move the version' `
+  ($knockRule.status -eq 200 -and $knock.status -eq 200 -and [uint64]$rvAfterKnock -eq [uint64]$rvBeforeKnock) `
+  "rule=$($knockRule.status) knock=$($knock.status) before=$rvBeforeKnock after=$rvAfterKnock"
+
 # Conditions 7 and 8 of §10: no agreement, no check; an agreement cannot be skipped.
 $httpSend = Http PUT "/_matrix/client/v3/rooms/$(Enc $room)/send/m.room.encrypted/t-http" ($MEGOLM | ConvertFrom-Json) $tokA
 $wsB = Ws-Open $tokB
@@ -337,6 +395,17 @@ foreach ($room in @($r1, $r2)) {
 $null = Http POST "/_matrix/client/v3/rooms/$(Enc $r1)/invite" @{ user_id = $carol } $tokA
 $null = Http POST "/_matrix/client/v3/rooms/$(Enc $r1)/join" @{} $tokC
 
+# 🚨 Touch point ③ (/docs/design/keys/invite-key-scope.md §8.2): Bob is **only invited** to these two.
+# `r3` is `shared`, so Bob is inside its key scope and a device of his changing has to be announced
+# there; `r4` is `joined`, so he is not and it must stay out. The announcement walks the account's
+# invited rooms as well as its joined ones -- this pair is what says so, and without it the miss is
+# silent: the room version moves and nobody is told.
+$sharedState3 = @(@{ type = 'm.room.history_visibility'; state_key = ''; content = @{ history_visibility = 'shared' } })
+$joinedState3 = @(@{ type = 'm.room.history_visibility'; state_key = ''; content = @{ history_visibility = 'joined' } })
+$r3 = (Http POST '/_matrix/client/v3/createRoom' @{ preset = 'private_chat'; initial_state = $sharedState3 } $tokA).json.room_id
+$r4 = (Http POST '/_matrix/client/v3/createRoom' @{ preset = 'private_chat'; initial_state = $joinedState3 } $tokA).json.room_id
+foreach ($room in @($r3, $r4)) { $null = Http POST "/_matrix/client/v3/rooms/$(Enc $room)/invite" @{ user_id = $bob } $tokA }
+
 $wsDeclared = Ws-Open $tokA; $null = Hello $wsDeclared @($FEATURE)
 $wsPlain = Ws-Open $tokA; $null = Hello $wsPlain @('push')
 $subD = Call $wsDeclared (Json-Pack 0x14 0x04 (Conv 20) 0 @{} $null)
@@ -361,6 +430,20 @@ $sentWithPushed = $null
 for ($n = 0; $n -lt 10 -and $null -eq $sentWithPushed; $n++) { $p = Recv-Or-Null $wsDeclared 5000; if ($null -eq $p) { break }; if ($p.kind -eq 0x01) { $sentWithPushed = $p } }
 $null = Drain $wsDeclared 1500
 Check '[2.3] the room version from DeviceChanged is the one to send with' ((Is-SendAck $sentWithPushed)) "reply=$($sentWithPushed.metaText)"
+
+# ③ again, now with a device change of the invited-only Bob.
+$rvR3Before = Room-Version (Members $tokA $r3)
+$rvR4Before = Room-Version (Members $tokA $r4)
+New-Device-Keys $bob 'pw-bob' 'Ym9idGhpcmRkZXZpY2VlMmUxNg'
+$toDeclared3 = Only-DeviceChanged (Drain $wsDeclared)
+$dc3 = if ($toDeclared3.Count -gt 0) { $toDeclared3[0] } else { $null }
+$rvR3After = Room-Version (Members $tokA $r3)
+$rvR4After = Room-Version (Members $tokA $r4)
+$r3Announced = $null -ne $dc3 -and $null -ne $dc3.meta.rooms.$r3
+$r4Announced = $null -ne $dc3 -and $null -ne $dc3.meta.rooms.$r4
+Check '[2.3b] an invited-only member changing a device moves and announces the `shared` room, and leaves the `joined` one alone' `
+  ($r3Announced -and -not $r4Announced -and [uint64]$rvR3After -ne [uint64]$rvR3Before -and [uint64]$rvR4After -eq [uint64]$rvR4Before -and [uint64]$dc3.meta.rooms.$r3 -eq [uint64]$rvR3After) `
+  "r3 $rvR3Before -> $rvR3After announced=$r3Announced; r4 $rvR4Before -> $rvR4After announced=$r4Announced; meta=$(if ($dc3) { $dc3.metaText } else { 'none' })"
 
 New-Device-Keys $carol 'pw-carol' 'Y2Fyb2xzZWNvbmRlMmUxNg'
 $carolChanged = Only-DeviceChanged (Drain $wsDeclared)

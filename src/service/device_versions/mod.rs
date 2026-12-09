@@ -183,23 +183,37 @@ pub async fn bump_device_version(&self, user_id: &UserId, pos: u64) -> DeviceVer
 	// In this order: an entry computed from the old position sees the counter
 	// move and is not kept, and the entries already kept are removed.
 	self.device_changes.fetch_add(1, Ordering::SeqCst);
-	let rooms: Vec<OwnedRoomId> = self
+	// Both lists, because a room counts this account when it is joined **or**
+	// when it is invited and the room's history is visible to invitees
+	// (/docs/design/keys/invite-key-scope.md §8.2 ③).
+	let joined: Vec<OwnedRoomId> = self
 		.services
 		.state_cache
 		.rooms_joined(user_id)
 		.map(ToOwned::to_owned)
 		.collect()
 		.await;
+	let invited: Vec<OwnedRoomId> = self
+		.services
+		.state_cache
+		.rooms_invited(user_id)
+		.map(ToOwned::to_owned)
+		.collect()
+		.await;
 	{
+		// 🔴 Deliberately over-inclusive: every invited room is invalidated
+		// whatever its visibility. Dropping an entry that did not need it costs
+		// one recomputation; keeping one that did is a stale room version
+		// served to a client, so the two mistakes are not worth the same.
 		let mut room_versions = self.room_versions.write().expect("room versions lock poisoned");
-		for room_id in &rooms {
+		for room_id in joined.iter().chain(invited.iter()) {
 			room_versions.remove(room_id);
 		}
 	}
 
 	// Still under the account's lock, so two changes of one account are
 	// announced in the order they were made (/docs/design/keys/room-device-version.md §6).
-	self.announce_device_change(user_id, &version, rooms)
+	self.announce_device_change(user_id, &version, joined, invited)
 		.await;
 
 	version
@@ -215,14 +229,50 @@ pub async fn bump_device_version(&self, user_id: &UserId, pos: u64) -> DeviceVer
 /// Args:
 ///     user_id: whose devices changed, example: "@bob:localhost"
 ///     version: the account's new version
-///     rooms: the rooms the account is in
+///     joined: the rooms the account has joined
+///     invited: the rooms it is only invited to -- each one is announced only
+///         when that room's `history_visibility` counts an invite, because only
+///         then is the account part of the room's key scope
+///         (/docs/design/keys/invite-key-scope.md §2)
 #[implement(Service)]
-async fn announce_device_change(&self, user_id: &UserId, version: &DeviceVersion, rooms: Vec<OwnedRoomId>) {
+async fn announce_device_change(
+	&self,
+	user_id: &UserId,
+	version: &DeviceVersion,
+	joined: Vec<OwnedRoomId>,
+	invited: Vec<OwnedRoomId>,
+) {
 	let streams = &self.services.streams;
 	let mut room_versions = Vec::new();
-	for room_id in rooms {
+	let rooms = joined
+		.into_iter()
+		.map(|room_id| (room_id, false))
+		.chain(invited.into_iter().map(|room_id| (room_id, true)));
+	for (room_id, only_invited) in rooms {
 		if !streams.is_listened_by_device_versions(&room_id) {
 			continue;
+		}
+		// ⚠️ The exact side of §8.2 ③: an invite-only room hears about this
+		// account only while its visibility counts invites. The listener check
+		// above comes first so a room nobody is listening to costs no state
+		// read at all.
+		if only_invited {
+			let Ok(shortstatehash) = self
+				.services
+				.state
+				.get_room_shortstatehash(&room_id)
+				.await
+			else {
+				continue;
+			};
+			let visibility = self
+				.services
+				.state_accessor
+				.get_history_visibility(shortstatehash)
+				.await;
+			if !is_membership_counted(&MembershipState::Invite, &visibility) {
+				continue;
+			}
 		}
 		match self.get_room_device_version(&room_id).await {
 			| Ok(room_version) => room_versions.push((room_id, room_version)),
