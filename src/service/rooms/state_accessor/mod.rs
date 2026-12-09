@@ -34,7 +34,7 @@ use tuwunel_core::{
 	utils::BoolExt,
 };
 
-use crate::rooms::state_res::events::RoomCreateEvent;
+use crate::rooms::{short::ShortStateHash, state_res::events::RoomCreateEvent};
 
 pub struct Service {
 	services: Arc<crate::services::OnceServices>,
@@ -99,6 +99,30 @@ impl Service {
 	) -> Result<RoomMemberEventContent> {
 		self.room_state_get_content(room_id, &StateEventType::RoomMember, user_id.as_str())
 			.await
+	}
+
+	/// The room's `m.room.history_visibility` at `shortstatehash`.
+	///
+	/// 🔴 **A room without that state event is `Shared`** -- the Matrix default,
+	/// and the value this fork already answers "who may read this" with. The key
+	/// scope reads the same value through here, so the two sides cannot drift
+	/// into "can read the message, but is not counted for its key"
+	/// (/docs/design/keys/invite-key-scope.md §8.1 contract B).
+	///
+	/// 📎 `user_can_see_state_events` reads the same thing keyed by `room_id`
+	/// rather than by a snapshot, and keeps its own read with the same default.
+	///
+	/// Args:
+	///     shortstatehash: the state snapshot to read, example: 7
+	/// Return:
+	///     HistoryVisibility  the room's value, or `Shared` when the room has no
+	///     such event.
+	pub async fn get_history_visibility(&self, shortstatehash: ShortStateHash) -> HistoryVisibility {
+		self.state_get_content(shortstatehash, &StateEventType::RoomHistoryVisibility, "")
+			.await
+			.map_or(HistoryVisibility::Shared, |c: RoomHistoryVisibilityEventContent| {
+				c.history_visibility
+			})
 	}
 
 	/// Checks if guests are able to view room content without joining

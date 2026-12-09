@@ -25,6 +25,8 @@ use tuwunel_core::{
 	},
 };
 
+use tuwunel_service::device_versions::is_membership_counted;
+
 use crate::Ruma;
 
 /// Where `get_member_events_route` is served: registered by hand because its
@@ -79,9 +81,16 @@ pub(crate) async fn get_member_events_route(
 		.boxed()
 		.await;
 
+	// The same snapshot the list came from, so the visibility that decides who
+	// is in the key scope cannot be read from a later moment than the members
+	// (/docs/design/keys/invite-key-scope.md §8.2 ②).
+	let visibility = services
+		.state_accessor
+		.get_history_visibility(shortstatehash)
+		.await;
 	let room_version = services
 		.device_versions
-		.compute_room_device_version(&member_events)
+		.compute_room_device_version(&member_events, &visibility)
 		.await?;
 
 	let mut chunk = Vec::new();
@@ -97,7 +106,7 @@ pub(crate) async fn get_member_events_route(
 		// but for the one field added.
 		let event: Raw<StateEvent<RoomMemberEventContent>> = pdu.to_format();
 		let mut event: Value = serde_json::from_str(event.json().get())?;
-		if content.membership == MembershipState::Join {
+		if is_membership_counted(&content.membership, &visibility) {
 			let member = pdu
 				.state_key()
 				.and_then(|key| UserId::parse(key).ok())

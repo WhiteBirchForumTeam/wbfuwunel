@@ -21,7 +21,10 @@ use ruma::{
 	OwnedDeviceId, OwnedRoomId, OwnedUserId, RoomId, UserId,
 	events::{
 		TimelineEventType,
-		room::member::{MembershipState, RoomMemberEventContent},
+		room::{
+			history_visibility::HistoryVisibility,
+			member::{MembershipState, RoomMemberEventContent},
+		},
 	},
 };
 use serde::{Deserialize, Serialize};
@@ -269,8 +272,13 @@ pub async fn get_room_device_version(&self, room_id: &RoomId) -> Result<u64> {
 		.ready_filter(|pdu| *pdu.kind() == TimelineEventType::RoomMember)
 		.collect()
 		.await;
+	let visibility = self
+		.services
+		.state_accessor
+		.get_history_visibility(shortstatehash)
+		.await;
 	let version = self
-		.compute_room_device_version(&member_events)
+		.compute_room_device_version(&member_events, &visibility)
 		.await?;
 
 	if self.device_changes.load(Ordering::SeqCst) == device_changes_before {
@@ -317,12 +325,16 @@ pub async fn get_room_device_version(&self, room_id: &RoomId) -> Result<u64> {
 ///     Result<u64>  example: 9843172550163464192; Err for a member event
 ///     without readable content, rather than a version that skipped it.
 #[implement(Service)]
-pub async fn compute_room_device_version<E: Event>(&self, member_events: &[E]) -> Result<u64> {
+pub async fn compute_room_device_version<E: Event>(
+	&self,
+	member_events: &[E],
+	visibility: &HistoryVisibility,
+) -> Result<u64> {
 	let mut items: Vec<(String, Vec<u8>)> = Vec::new();
 
 	for event in member_events {
 		let content: RoomMemberEventContent = event.get_content()?;
-		if !is_membership_counted(&content.membership) {
+		if !is_membership_counted(&content.membership, visibility) {
 			continue;
 		}
 
@@ -334,8 +346,12 @@ pub async fn compute_room_device_version<E: Event>(&self, member_events: &[E]) -
 		// The membership itself is in the item, so a user moving between two
 		// counted states (`join` → `leave`, `leave` → `ban`) changes the hash
 		// even though the same user is still in the set.
+		// Whoever is inside the scope carries their device version: `join`
+		// always, and an `invite` that got past the check above. `leave` and
+		// `ban` carry none -- they hold no key any more, they only have to make
+		// the set look different (/docs/design/keys/room-device-version.md §4.1).
 		let mut item = content.membership.to_string().into_bytes();
-		if content.membership == MembershipState::Join {
+		if matches!(content.membership, MembershipState::Join | MembershipState::Invite) {
 			item.push(0xFF);
 			item.extend_from_slice(
 				self.get_device_version(&member)
@@ -383,10 +399,34 @@ fn to_room_version_hash(mut items: Vec<(String, Vec<u8>)>) -> Result<u64> {
 	Ok(u64::from_be_bytes(head))
 }
 
-/// `invite` and `knock` do not change who holds the room key; the `join`
-/// that may follow does (/docs/design/keys/room-device-version.md §4.1).
-fn is_membership_counted(membership: &MembershipState) -> bool {
-	matches!(membership, MembershipState::Join | MembershipState::Leave | MembershipState::Ban)
+/// Whether a member at this `membership` is inside the room's key scope.
+///
+/// `join`, `leave` and `ban` always are -- the first holds the key, the other
+/// two say the set shrank. `invite` is **the room's own answer to "may this
+/// person read what is said here"**: with `history_visibility` anything but
+/// `joined`, an invited member reads the messages sent while they were invited
+/// once they join, so those keys are theirs (/docs/design/keys/invite-key-scope.md §2).
+/// `knock` never counts: nobody has agreed to let that person in.
+///
+/// ⚠️ A `history_visibility` this server does not recognise counts the invite,
+/// the same way matrix-sdk's `share_room_key` does (`Joined` is the only value
+/// that narrows the set). An unknown value is not a promise that the room is
+/// closed, and the two implementations have to agree or the same room gets two
+/// different recipient sets.
+///
+/// Args:
+///     membership: example: MembershipState::Invite
+///     visibility: the room's `m.room.history_visibility`, example:
+///         HistoryVisibility::Shared
+/// Return:
+///     bool  true for `join`/`leave`/`ban`; for `invite` only when `visibility`
+///     is not `joined`; false for `knock` and anything else.
+pub fn is_membership_counted(membership: &MembershipState, visibility: &HistoryVisibility) -> bool {
+	match membership {
+		| MembershipState::Join | MembershipState::Leave | MembershipState::Ban => true,
+		| MembershipState::Invite => *visibility != HistoryVisibility::Joined,
+		| _ => false,
+	}
 }
 
 #[implement(Service)]
@@ -493,7 +533,7 @@ async fn get_hash_or_unhashable(&self, user_id: &UserId) -> String {
 
 #[cfg(test)]
 mod tests {
-	use ruma::events::room::member::MembershipState;
+	use ruma::events::room::{history_visibility::HistoryVisibility, member::MembershipState};
 
 	use tuwunel_core::err;
 
@@ -511,13 +551,52 @@ mod tests {
 		assert!(to_found_or_none::<u8>(Err(err!("anything else"))).is_err());
 	}
 
+	/// The whole rule of /docs/design/keys/invite-key-scope.md §2 in one table:
+	/// four visibilities by four memberships. 🔴 The row that matters is
+	/// `invite`: it is the only one the visibility moves, and getting it wrong
+	/// either hands room keys to somebody the room never let read (too wide) or
+	/// leaves a joining member with history they cannot open (too narrow).
 	#[test]
-	fn only_join_leave_and_ban_move_a_room() {
-		assert!(is_membership_counted(&MembershipState::Join));
-		assert!(is_membership_counted(&MembershipState::Leave));
-		assert!(is_membership_counted(&MembershipState::Ban));
-		assert!(!is_membership_counted(&MembershipState::Invite));
-		assert!(!is_membership_counted(&MembershipState::Knock));
+	fn the_visibility_decides_only_the_invited_member() {
+		let visibilities = [
+			(HistoryVisibility::Joined, false),
+			(HistoryVisibility::Invited, true),
+			(HistoryVisibility::Shared, true),
+			(HistoryVisibility::WorldReadable, true),
+		];
+
+		for (visibility, invite_counts) in visibilities {
+			for always in [MembershipState::Join, MembershipState::Leave, MembershipState::Ban] {
+				assert!(
+					is_membership_counted(&always, &visibility),
+					"{always} is in the key scope whatever the visibility, and {visibility:?} changed it"
+				);
+			}
+
+			assert_eq!(
+				is_membership_counted(&MembershipState::Invite, &visibility),
+				invite_counts,
+				"an invite under {visibility:?} should count: {invite_counts}"
+			);
+
+			assert!(
+				!is_membership_counted(&MembershipState::Knock, &visibility),
+				"knocking is nobody agreeing to let that person in, and {visibility:?} does not change it"
+			);
+		}
+	}
+
+	/// ⚠️ A visibility this server does not know counts the invite, because an
+	/// unrecognised value is not a promise that the room is closed -- and
+	/// because matrix-sdk's `share_room_key` narrows on `Joined` alone, so the
+	/// two implementations would otherwise build different recipient sets for
+	/// the same room.
+	#[test]
+	fn an_unknown_visibility_counts_the_invite_like_matrix_sdk_does() {
+		let custom = HistoryVisibility::from("org.example.something_new");
+
+		assert!(is_membership_counted(&MembershipState::Invite, &custom));
+		assert!(!is_membership_counted(&MembershipState::Knock, &custom));
 	}
 
 	/// 🚨 The regression the hash exists for (external review 2026-09-29).

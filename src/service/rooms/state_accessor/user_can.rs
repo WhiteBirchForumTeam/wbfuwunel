@@ -99,12 +99,7 @@ pub async fn user_can_see_event(
 		return true;
 	};
 
-	let history_visibility = self
-		.state_get_content(shortstatehash, &StateEventType::RoomHistoryVisibility, "")
-		.await
-		.map_or(HistoryVisibility::Shared, |c: RoomHistoryVisibilityEventContent| {
-			c.history_visibility
-		});
+	let history_visibility = self.get_history_visibility(shortstatehash).await;
 
 	match history_visibility {
 		| HistoryVisibility::WorldReadable => true,
