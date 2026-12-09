@@ -471,6 +471,7 @@ fn to_room_version_hash(mut items: Vec<(String, Vec<u8>)>) -> Result<u64> {
 /// Return:
 ///     bool  true for `join`/`leave`/`ban`; for `invite` only when `visibility`
 ///     is not `joined`; false for `knock` and anything else.
+#[must_use]
 pub fn is_membership_counted(membership: &MembershipState, visibility: &HistoryVisibility) -> bool {
 	match membership {
 		| MembershipState::Join | MembershipState::Leave | MembershipState::Ban => true,
