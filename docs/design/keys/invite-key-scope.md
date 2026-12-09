@@ -121,3 +121,87 @@ HistoryVisibility::Invited => self.user_was_invited(shortstatehash, user_id)  //
 
 §2 的表、§4 的「不加接點」都同意了。
 📎 規模：程式 ~250、文件 ~150、e2e ~150 ⇒ 約 **550 行**，所以它是**獨立一支 PR**，不併進 issue #111。
+
+## 8. 落點與驗收（維護者 2026-12-08 定下最後三件之後補的）
+
+### 8.0 定調：這不是 `[BREAKING]`，是**修正 fork 自己的偏離**
+
+維護者 2026-12-08 的原話：
+
+> matrix 的原意是被邀請又是 share 應該發金鑰，當時以這個人還沒進來拒絕發金鑰偏離 matrix，
+> 現在是走回 matrix 規範不是 breaking 是 breaking fork。
+
+⇒ 文件與 commit 訊息**禁止**標 `[BREAKING]`：對 Matrix 不是破壞，是回歸；被改掉的是
+**這個 fork 2026-09-17 自己做的偏離**（`room-device-version.md` §4.1 的 📕 那一段）。
+⚠️ 但**行為確實會變**，而且不是罕見組態 —— `src/api/client/room/create.rs` 建房時預設寫入
+`HistoryVisibility::Shared` ⇒ **預設房的被邀請者從此拿得到金鑰**、邀請會動版本號、
+`/members` 的 invite 會帶版本號、client 會更常吃到 `1506`。
+
+### 8.1 兩個契約（這一支必須保住，否則 client 會壞）
+
+| | 契約 | 現狀 |
+|---|---|---|
+| **A** | `/members` 最外層的 `org.wbftw.room_version` **永遠是整個房間的**，不隨 `?membership=` 篩選而變（篩選只影響 `chunk`）| ✅ 已成立：`members.rs` 先用**未過濾**的成員狀態算版本號，`membership_filter` 到 chunk 迴圈才套用。🔴 **這一支要加一條測試把它釘住** —— 它改的正是那個判準，而目前沒有任何測試在守它 |
+| **B** | 沒有 `m.room.history_visibility` 時**當 `shared`** | ✅ 跟這台 server 的 `user_can_see_event`（`state_accessor/user_can.rs` 三處 `map_or(Shared, …)`）、Matrix 規格、matrix-sdk 的 `history_visibility_or_default()` 一致。<br>📌 **A5「fail closed」在這裡選錯軸**：問題不是「要不要把金鑰給陌生人」，而是「房間自己發出的邀請算不算授權」—— 而「誰看得到訊息」那一側已經替這台 server 回答過了。兩側不一致會長出「看得到訊息、金鑰範圍卻算不到他」|
+
+📎 契約 A 是 client 端查出來提的（`wbf-matrix-client`：它拿 `?membership=join` 的回覆、
+只讀最外層的號碼去跟 `Event/Send` 的閘門比）—— 要是 server 讓那個號碼跟著篩選變，client 會
+**永久吃 `1506`**。
+
+### 8.2 四個接點的實作順序
+
+| 步 | 檔案 | 做什麼 |
+|---|---|---|
+| ① | `src/service/device_versions/mod.rs` | `is_membership_counted(membership, visibility)` —— 判準從一個參數變兩個，**規則留在這一個純函數裡**（§3 的限制：禁止它自己去查房間狀態）。`compute_room_device_version` 多收可見性並往下傳；被算進去的 `invite` 也要附裝置版本號 |
+| ② | `src/api/client/membership/members.rs` | `if content.membership == Join` 換成同一個判準 ⇒ ⭐ client 才知道金鑰要發給他的哪些裝置。可見性從**同一次 `state_full` 快照**挑出來（§3 末段：那個「清單與版本號同一時刻」的保證免費延續）|
+| 🚨 ③ | `device_versions/mod.rs` 的 `rooms_joined` 那份清單 | 擴成 joined ∪ invited。🔴 **兩段不同的嚴格度**：**快取失效**對**所有**被邀請的房無條件做（多失效一次只是重算，漏一次是 bug ⇒ 那一側要 fail safe）；**廣播**才套可見性判準（精確）|
+| ④ | — | **不加**可見性變動的接點（§4）|
+
+📎 `get_room_device_version` 也要讀可見性（它自己從 `shortstatehash` 拿），而它是 `Event/Send`
+那道 `1506` 閘門的來源 ⇒ 送出側與清單側算的是同一個集合。
+
+### 8.3 向量：補**形狀**，不補算術（維護者 2026-12-08）
+
+維護者的判準：
+
+> 如果 client 用得到去對齊就補，client 看到雜湊變了其實有沒有對齊這個向量也知道應該刷新
+> 房間清單，雜湊變了是約定。
+
+⇒ **`/docs/design/wire/wbf-vectors.json` 補一組 bridged `Members` 回覆**（照 `bridge_ack` 的形狀：
+一個 pack，`data` 放 HTTP body），釘的是**欄位擺在哪**：`shared` 房的回覆裡 **invite 那則也帶
+`org.wbftw.device_version`**，而外層 `org.wbftw.room_version` 是全房的。
+**不補**雜湊算術的向量：client 不自己重算（它只比號碼），而「號碼變了就重抓」才是契約。
+
+### 8.4 驗收
+
+**單元**（不需要 `Services`，這正是 §3 要求判準留在純函數的理由）：
+
+- 🔴 **四種可見性 × 四種 membership 的表格測試**：`joined` 只有 `join`／`leave`／`ban` 算；
+  其餘三種可見性多算 `invite`；`knock` 四種都不算。
+- 沒有可見性輸入時當 `shared`（契約 B）。
+
+**e2e16 改造**（維護者 2026-12-08：舊檢查**改成明確 `joined` 房**保留）：
+
+- 🔴 既有的 `[1.9]`（邀請不動版本號）、re-invite 那條與 §10 條件 2 的敘述，**在新規則下應該要紅**
+  —— 因為 e2e16 現在用 `preset = 'private_chat'` 建房，而那是 `shared`。
+  ⇒ 把它們移到一間 **`initial_state` 明確設 `history_visibility: joined`** 的房 ⇒
+  它們守的「現狀不許被這支弄寬」照樣有效。
+- 新增（`shared` 房）：邀請**動**版本號；`/members` 的 invite **有** `org.wbftw.device_version`。
+- 🚨 **③ 那條一定要有**：`shared` 房、bob 只被邀請 ⇒ bob 登入第二台裝置 ⇒ 那間房的版本號要變
+  **而且要廣播到**（沒這條就是靜默失效的那一格）。
+- 🔴 **契約 A**：同一間房，`?membership=join` 與不帶篩選回**同一個** `room_version`。
+- 可見性 `joined` → `shared` 之後版本號**變**（驗快取沒留舊值）；拿舊號碼送加密訊息得 **1506**。
+- `knock` 不算（不論可見性）。
+
+### 8.5 client 端（另一支，不在這裡做）
+
+client repo 的 `/docs/design/rooms/room-actions.md` §6.1 已經把這條記成「等 server 合併後另開一支」。
+2026-12-08 查到的現狀：**它整條路寫死只算 `join`**，而且最硬的一層在
+`crates/wbf-sdk/src/client.rs` 的 `membership: Some("join")`（向 server 要清單時就只要 join）
+—— 📎 **那一層它自己的文件漏了**，文件只列了另外兩處。
+
+⇒ **server 改寬之後 client 不會壞，但也不會自動變好**：它問的是 `?membership=join`，所以清單
+不會多人，結果是**靜默少發**（它的 `docs/handover.md` §6 已經登記這個洞）。
+⭐ 而一般 Matrix 帳號走 vendor 的那條路**已經就是這條規則**
+（`matrix-sdk-base`：`Joined ⇒ JOIN`，否則 `ACTIVE = JOIN | INVITE`，`knock` 不在 ACTIVE 裡）
+⇒ 這一支會讓 fork 的兩條路第一次對齊。
