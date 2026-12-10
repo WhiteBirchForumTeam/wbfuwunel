@@ -275,6 +275,18 @@ Check '[1.11] a kick moves the room version, and the kicked member forgetting th
   ([uint64]$rvKick -ne [uint64]$rvRejoin -and (Is-1506 $afterKick $rvKick) -and $forget.status -eq 200 -and [uint64]$rvForget -eq [uint64]$rvKick -and (Is-1506 $afterForget $rvKick)) `
   "rejoin=$rvRejoin kick=$rvKick forget=$($forget.status) after_forget=$rvForget"
 
+# 🔴 Counted is not the same as "keys are sent to them": Carol left and Dave is banned, so both are
+# in the hash (that is how the set is seen to shrink) and **neither** may carry a device version. A
+# client reading that field for what it means would otherwise send the room key to people who were
+# kicked. Nothing guarded this until #137, which is why getting it wrong was silent.
+# 📎 Read here, before the re-invite below: that re-invite **replaces** Carol's leave with an invite,
+# so after it the room holds only Dave's ban.
+$mAfterBan = Members $tokA $room
+$goneEvents = @($mAfterBan.json.chunk | Where-Object { $_.content.membership -eq 'leave' -or $_.content.membership -eq 'ban' })
+$goneCarry = @($goneEvents | Where-Object { $null -ne $_.unsigned.'org.wbftw.device_version' }).Count
+Check '[1.11c] a member who left or was banned is counted but carries no device version' `
+  ($goneEvents.Count -ge 2 -and $goneCarry -eq 0) "left_or_banned=$($goneEvents.Count) carrying=$goneCarry"
+
 # 🚨 The regression the hash exists for (external review 2026-09-29, §4.2). Carol is sitting at
 # `leave` after the kick; re-inviting her **replaces** that leave in the room state with an invite,
 # and an invite is not counted -- so she drops out of the counted set entirely. Under the old
@@ -295,15 +307,6 @@ Check '[1.11b] re-inviting a member who left does not bring back a room version 
   ([uint64]$rvReinvite -ne [uint64]$rvBan -and [uint64]$rvReinvite -ne [uint64]$rvBeforeInvite -and [uint64]$rvReinvite -ne [uint64]$rvKick -and (Is-1506 $afterReinvite $rvReinvite)) `
   "before_invite=$rvBeforeInvite ban=$rvBan kick=$rvKick reinvite=$rvReinvite"
 
-# 🔴 Counted is not the same as "keys are sent to them": Carol left and Dave is banned, so both are
-# in the hash (that is how the set is seen to shrink) and **neither** may carry a device version. A
-# client reading that field for what it means would otherwise send the room key to people who were
-# kicked. Nothing guarded this until #137, which is why getting it wrong was silent.
-$mAfterBan = Members $tokA $room
-$goneEvents = @($mAfterBan.json.chunk | Where-Object { $_.content.membership -eq 'leave' -or $_.content.membership -eq 'ban' })
-$goneCarry = @($goneEvents | Where-Object { $null -ne $_.unsigned.'org.wbftw.device_version' }).Count
-Check '[1.11c] a member who left or was banned is counted but carries no device version' `
-  ($goneEvents.Count -ge 2 -and $goneCarry -eq 0) "left_or_banned=$($goneEvents.Count) carrying=$goneCarry"
 
 # ================= invite key scope (/docs/design/keys/invite-key-scope.md) =================
 # The room above is `joined`, so an invite never counted there. These rooms are the other half of
