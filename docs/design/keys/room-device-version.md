@@ -182,6 +182,8 @@
   "chunk": [
     { "type": "m.room.member", "state_key": "@bob:example.org", "content": { "membership": "join" },
       "unsigned": { "org.wbftw.device_version": "3-abcdef1234" }, "…": "…" },
+    { "type": "m.room.member", "state_key": "@carol:example.org", "content": { "membership": "invite" },
+      "unsigned": { "org.wbftw.device_version": "7-89abcdef01" }, "…": "…" },
     { "type": "m.room.member", "state_key": "@weil:example.org", "content": { "membership": "leave" }, "…": "…" }
   ],
   "org.wbftw.room_version": 81234
@@ -189,7 +191,7 @@
 ```
 
 - **一律帶，不另設開關**（維護者：官方 client 多拿一個值也無所謂）。Matrix client 忽略不認得的欄位。
-- `org.wbftw.device_version` **只加在 `membership` 是 `join` 的事件上**。
+- `org.wbftw.device_version` **加在金鑰會發給他的那些成員的事件上**：`membership` 是 `join`，以及房間 `m.room.history_visibility` 不是 `joined` 時的 `invite`（[/docs/design/keys/invite-key-scope.md](invite-key-scope.md) §2）。🔴 **`leave`／`ban` 沒有這個欄位** —— 他們算進雜湊（集合變了要被看見），但不再拿金鑰。⚠️ 照「有這個欄位 ⇒ 要發金鑰」實作的 client 是對的；照「只有 `join` 有」實作的 client 會**少發給被邀請者**，那正是 invite-key-scope 要修的症狀。
 - `org.wbftw.room_version` 在最外層，照 §4.1 算。**它跟 `chunk` 用同一次讀到的房間狀態算**，不會出現「清單是這一刻、版本號是下一刻」的錯位。
 - **不改 Matrix 的預設**（維護者 2026-09-17）：不帶參數時照規格回所有成員事件。客製 client 帶 `membership=join`，或自己只看 `join`。
 - **清單變了就刷新，是約定**，client 不必區分為什麼變。

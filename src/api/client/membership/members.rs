@@ -25,7 +25,7 @@ use tuwunel_core::{
 	},
 };
 
-use tuwunel_service::device_versions::is_membership_counted;
+use tuwunel_service::device_versions::carries_device_version;
 
 use crate::Ruma;
 
@@ -40,8 +40,10 @@ pub(crate) const MEMBER_EVENTS_PATHS: [&str; 2] =
 /// The room's member events, filtered by `membership` / `not_membership`
 /// (`at` is ignored, as upstream). Two fields more than Matrix, which a client
 /// that does not know them ignores (/docs/design/keys/room-device-version.md
-/// §5): each joined member's `unsigned["org.wbftw.device_version"]`, and the
-/// room's `org.wbftw.room_version` at the top.
+/// §5): the `unsigned["org.wbftw.device_version"]` of every member keys are
+/// sent to -- `join`, and `invite` when the room's history is visible to
+/// invitees (/docs/design/keys/invite-key-scope.md §2) -- and the room's
+/// `org.wbftw.room_version` at the top.
 ///
 /// - Only works if the user is currently joined
 pub(crate) async fn get_member_events_route(
@@ -106,7 +108,7 @@ pub(crate) async fn get_member_events_route(
 		// but for the one field added.
 		let event: Raw<StateEvent<RoomMemberEventContent>> = pdu.to_format();
 		let mut event: Value = serde_json::from_str(event.json().get())?;
-		if is_membership_counted(&content.membership, &visibility) {
+		if carries_device_version(&content.membership, &visibility) {
 			let member = pdu
 				.state_key()
 				.and_then(|key| UserId::parse(key).ok())

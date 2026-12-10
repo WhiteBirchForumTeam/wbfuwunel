@@ -295,6 +295,16 @@ Check '[1.11b] re-inviting a member who left does not bring back a room version 
   ([uint64]$rvReinvite -ne [uint64]$rvBan -and [uint64]$rvReinvite -ne [uint64]$rvBeforeInvite -and [uint64]$rvReinvite -ne [uint64]$rvKick -and (Is-1506 $afterReinvite $rvReinvite)) `
   "before_invite=$rvBeforeInvite ban=$rvBan kick=$rvKick reinvite=$rvReinvite"
 
+# 🔴 Counted is not the same as "keys are sent to them": Carol left and Dave is banned, so both are
+# in the hash (that is how the set is seen to shrink) and **neither** may carry a device version. A
+# client reading that field for what it means would otherwise send the room key to people who were
+# kicked. Nothing guarded this until #137, which is why getting it wrong was silent.
+$mAfterBan = Members $tokA $room
+$goneEvents = @($mAfterBan.json.chunk | Where-Object { $_.content.membership -eq 'leave' -or $_.content.membership -eq 'ban' })
+$goneCarry = @($goneEvents | Where-Object { $null -ne $_.unsigned.'org.wbftw.device_version' }).Count
+Check '[1.11c] a member who left or was banned is counted but carries no device version' `
+  ($goneEvents.Count -ge 2 -and $goneCarry -eq 0) "left_or_banned=$($goneEvents.Count) carrying=$goneCarry"
+
 # ================= invite key scope (/docs/design/keys/invite-key-scope.md) =================
 # The room above is `joined`, so an invite never counted there. These rooms are the other half of
 # §2: anything but `joined` counts an invited member, because they read what was said while they

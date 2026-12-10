@@ -341,10 +341,14 @@ pub async fn get_room_device_version(&self, room_id: &RoomId) -> Result<u64> {
 	Ok(version)
 }
 
-/// /docs/design/keys/room-device-version.md §4.1: a hash over who currently holds this room's
-/// keys — every `join`,
-/// `leave` and `ban` member of the room **state**, and the joined members'
-/// device versions.
+/// /docs/design/keys/room-device-version.md §4.1: a hash over who currently
+/// holds this room's keys.
+///
+/// Counted: every `join`, `leave` and `ban` member of the room **state**, plus
+/// the `invite` members when the room's `history_visibility` is not `joined`
+/// (/docs/design/keys/invite-key-scope.md §2). Of those, the ones that carry a
+/// device version are `join` and the counted `invite` --
+/// see `carries_device_version`.
 ///
 /// 🚨 **A hash, not the largest position, and that is the whole point.** The
 /// only comparison anywhere is `expected != room_device_version`
@@ -352,7 +356,7 @@ pub async fn get_room_device_version(&self, room_id: &RoomId) -> Result<u64> {
 /// only ever an *indirect* way of saying "the set changed", and it had a hole
 /// — take the largest of a set and the largest can fall when a member leaves
 /// the set. `leave` → re-`invite` did exactly that: the leave is replaced in
-/// the room state by an invite, which is not counted, so the contribution that
+/// the room state by an invite, which was not counted at the time, so the contribution that
 /// was holding the maximum up vanished and the version fell back to a value a
 /// client may still be holding. It would then pass the gate with a stale
 /// member list and send the room key to someone who had left — the very leak
@@ -371,6 +375,8 @@ pub async fn get_room_device_version(&self, room_id: &RoomId) -> Result<u64> {
 /// Args:
 ///     member_events: every `m.room.member` event of one room state, the one
 ///       the caller also answers from (`/members` reads it once for both)
+///     visibility: that room's `m.room.history_visibility`, read from the same
+///       state as `member_events`, example: HistoryVisibility::Shared
 /// Return:
 ///     Result<u64>  example: 9843172550163464192; Err for a member event
 ///     without readable content, rather than a version that skipped it.
@@ -396,12 +402,13 @@ pub async fn compute_room_device_version<E: Event>(
 		// The membership itself is in the item, so a user moving between two
 		// counted states (`join` → `leave`, `leave` → `ban`) changes the hash
 		// even though the same user is still in the set.
-		// Whoever is inside the scope carries their device version: `join`
-		// always, and an `invite` that got past the check above. `leave` and
-		// `ban` carry none -- they hold no key any more, they only have to make
-		// the set look different (/docs/design/keys/room-device-version.md §4.1).
+		// `leave` and `ban` carry none -- they hold no key any more, they only
+		// have to make the set look different
+		// (/docs/design/keys/room-device-version.md §4.1). 📎 The same predicate
+		// `/members` uses, so the hash is over exactly the strings a client is
+		// shown (§4.1's "client 自己重算得出來").
 		let mut item = content.membership.to_string().into_bytes();
-		if matches!(content.membership, MembershipState::Join | MembershipState::Invite) {
+		if carries_device_version(&content.membership, visibility) {
 			item.push(0xFF);
 			item.extend_from_slice(
 				self.get_device_version(&member)
@@ -478,6 +485,32 @@ pub fn is_membership_counted(membership: &MembershipState, visibility: &HistoryV
 		| MembershipState::Invite => *visibility != HistoryVisibility::Joined,
 		| _ => false,
 	}
+}
+
+/// Whether this member's event carries their device version.
+///
+/// 🚨 **Not the same question as `is_membership_counted`**, and one predicate
+/// for both was wrong: that one answers "does this member change the hash",
+/// which `leave` and `ban` do -- they are how the set is seen to shrink. This
+/// one answers "**are keys sent to this member's devices**", which they are
+/// not. Sharing the first predicate put a device version on every `leave` and
+/// `ban` in `/members`, and a client reading the field for what it means would
+/// have sent room keys to people who were kicked (#137, 審查者 oliver 與 rumia).
+///
+/// Args:
+///     membership: example: MembershipState::Invite
+///     visibility: the room's `m.room.history_visibility`, example:
+///         HistoryVisibility::Shared
+/// Return:
+///     bool  true for `join`, and for an `invite` the room's visibility counts;
+///     false for `leave`, `ban`, `knock` and anything else.
+#[must_use]
+pub fn carries_device_version(
+	membership: &MembershipState,
+	visibility: &HistoryVisibility,
+) -> bool {
+	matches!(membership, MembershipState::Join | MembershipState::Invite)
+		&& is_membership_counted(membership, visibility)
 }
 
 #[implement(Service)]
@@ -588,7 +621,10 @@ mod tests {
 
 	use tuwunel_core::err;
 
-	use super::{DeviceVersion, is_membership_counted, to_found_or_none, to_room_version_hash};
+	use super::{
+		DeviceVersion, carries_device_version, is_membership_counted, to_found_or_none,
+		to_room_version_hash,
+	};
 
 	/// 🚨 PR #73 review: only a key that is not there may be left out of the
 	/// hash. A read that failed any other way must not look like "no key",
@@ -634,6 +670,25 @@ mod tests {
 				!is_membership_counted(&MembershipState::Knock, &visibility),
 				"knocking is nobody agreeing to let that person in, and {visibility:?} does not change it"
 			);
+
+			// 🔴 The second column, and the one this PR first got wrong: being
+			// counted and being sent keys are different questions. `leave` and
+			// `ban` are counted -- that is how the set is seen to shrink -- and
+			// they must carry no device version, or a client reading the field
+			// for what it means sends room keys to people who were kicked
+			// (#137, 審查者 oliver 與 rumia).
+			assert!(carries_device_version(&MembershipState::Join, &visibility));
+			assert_eq!(
+				carries_device_version(&MembershipState::Invite, &visibility),
+				invite_counts,
+				"an invite carries a device version exactly when it is counted, under {visibility:?}"
+			);
+			for never in [MembershipState::Leave, MembershipState::Ban, MembershipState::Knock] {
+				assert!(
+					!carries_device_version(&never, &visibility),
+					"{never} holds no room key, so it carries no device version ({visibility:?})"
+				);
+			}
 		}
 	}
 
